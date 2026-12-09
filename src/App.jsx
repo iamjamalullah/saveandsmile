@@ -68,7 +68,7 @@ export default function App() {
       <Routes>
         {/* Protected Administrative Routes */}
         <Route
-          path="/admin"
+          path="/admina"
           element={
             <ProtectedRoute allowedRoles={['admin']}>
               <AdminPanel />
@@ -76,7 +76,7 @@ export default function App() {
           }
         />
         <Route
-          path="/admin/:tab"
+          path="/admina/:tab"
           element={
             <ProtectedRoute allowedRoles={['admin']}>
               <AdminPanel />

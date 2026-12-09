@@ -69,7 +69,7 @@ export default function AdminLayout({ children }) {
     },
   ]
 
-  const goTab = id => navigate(id === 'dashboard' ? '/admin' : `/admin/${id}`)
+  const goTab = id => navigate(id === 'dashboard' ? '/admina' : `/admina/${id}`)
 
   const handleLogout = () => {
     logout()

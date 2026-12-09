@@ -80,7 +80,7 @@ export default function ManagerPanel() {
       onNavigate={goTab}
       onExit={handleExit}
       onMyAccount={() => navigate('/account')}
-      onSwitchRole={() => navigate('/admin')}
+      onSwitchRole={() => navigate('/admina')}
       switchLabel="Admin console"
       notifications={notifications}
       onReadNotifications={markAllNotificationsRead}

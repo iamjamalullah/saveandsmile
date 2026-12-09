@@ -6,7 +6,7 @@ import DownloadApkModal from '../components/DownloadApkModal'
 export default function DashboardView({ onViewOrder, onOpenAddProduct }) {
   const { products = [], orders = [], categories = [], storeSettings = {}, toggleProductStock } = useStoreData()
   const navigate = useNavigate()
-  const goTab = id => navigate(id === 'dashboard' ? '/admin' : `/admin/${id}`)
+  const goTab = id => navigate(id === 'dashboard' ? '/admina' : `/admina/${id}`)
 
   // Calculate live metrics
   const activeOrders = orders.filter(o => o.status !== 'Cancelled')

@@ -39,7 +39,7 @@ export default function StaffLoginPage({ targetRole = 'staff' }) {
         setMustChange(true)
         return
       }
-      navigate(isManagerPage ? '/manager' : '/admin', { replace: true })
+      navigate(isManagerPage ? '/manager' : '/admina', { replace: true })
     } catch (err) {
       setError(err.message || 'Authentication failed. Please verify your staff credentials.')
     } finally {

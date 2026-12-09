@@ -175,8 +175,8 @@ const staffCredentials = [
     name: 'Store Administrator',
     username: 'admin',
     email: (process.env.ADMIN_EMAIL || 'admin@saveandsmile.pk').toLowerCase(),
-    // bcrypt hash of 'admin123' or custom env password
-    passwordHash: bcrypt.hashSync(process.env.ADMIN_PASSWORD || 'admin123', 10),
+    // bcrypt hash of 'Save&smile321' or custom env password
+    passwordHash: bcrypt.hashSync(process.env.ADMIN_PASSWORD || 'Save&smile321', 10),
     role: 'admin',
     isDefaultPassword: false,
   },

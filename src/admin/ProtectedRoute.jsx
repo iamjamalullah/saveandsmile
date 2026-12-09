@@ -28,7 +28,7 @@ export default function ProtectedRoute({ allowedRoles = ['admin'], children }) {
         </p>
         <div style={{ display: 'flex', gap: '12px' }}>
           <a
-            href={user?.role === 'manager' ? '/manager' : '/admin'}
+            href={user?.role === 'manager' ? '/manager' : '/admina'}
             style={{ background: '#037f62', color: '#fff', padding: '8px 16px', borderRadius: '6px', textDecoration: 'none', fontWeight: 600 }}
           >
             Go to My Console

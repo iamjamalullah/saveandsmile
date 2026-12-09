@@ -207,7 +207,7 @@ export default function StaffLoginPage({ targetRole = 'staff' }) {
                 required
                 value={password}
                 onChange={e => setPassword(e.target.value)}
-                placeholder={isManagerPage ? 'manager123' : 'admin123'}
+                placeholder="Enter security password"
                 style={{
                   width: '100%',
                   padding: '10px 12px',
@@ -240,20 +240,7 @@ export default function StaffLoginPage({ targetRole = 'staff' }) {
               {loading ? 'Authenticating...' : (isManagerPage ? 'Sign In to Manager Console' : 'Sign In to Admin Console')}
             </button>
 
-            <div style={{
-              background: '#f0fdf4',
-              border: '1px solid #bbf7d0',
-              borderRadius: '8px',
-              padding: '10px 12px',
-              fontSize: '12px',
-              color: '#166534',
-              textAlign: 'center',
-              marginBottom: '16px'
-            }}>
-              <span>🔑 <b>Staff Access:</b> User: <code>{isManagerPage ? 'manager' : 'admin'}</code> &nbsp;|&nbsp; Password: <code>{isManagerPage ? 'manager123' : 'admin123'}</code></span>
-            </div>
-
-            <div style={{ textAlign: 'center' }}>
+            <div style={{ textAlign: 'center', marginTop: '4px' }}>
               <Link to="/" style={{ fontSize: '13px', color: '#037f62', textDecoration: 'none', fontWeight: 500 }}>
                 ← Return to Storefront
               </Link>

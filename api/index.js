@@ -95,16 +95,21 @@ async function ensureSchema() {
       );
     `)
 
-    // Seed default admin if none exists
-    const staffCheck = await db.query('SELECT id FROM staff_accounts LIMIT 1')
+    await db.query(`ALTER TABLE staff_accounts ADD COLUMN IF NOT EXISTS username VARCHAR(80);`)
+
+    // Ensure default admin exists and has username set
+    const staffCheck = await db.query(
+      `SELECT id, username FROM staff_accounts WHERE LOWER(username) = 'admin' OR LOWER(email) = 'admin@saveandsmile.pk' OR role = 'admin' LIMIT 1`
+    )
     if (staffCheck.rows.length === 0) {
       const hash = await bcrypt.hash(DEFAULT_ADMIN_PASSWORD, 10)
       await db.query(
         `INSERT INTO staff_accounts (name, username, email, password_hash, role, is_active)
-         VALUES ($1, $2, $3, $4, 'admin', true)
-         ON CONFLICT (username) DO NOTHING`,
+         VALUES ($1, $2, $3, $4, 'admin', true)`,
         ['Store Administrator', 'admin', 'admin@saveandsmile.pk', hash]
       )
+    } else if (!staffCheck.rows[0].username) {
+      await db.query(`UPDATE staff_accounts SET username = 'admin' WHERE id = $1`, [staffCheck.rows[0].id])
     }
 
     // Seed default site_settings row id=1 if missing

@@ -70,7 +70,7 @@ export default function HomePage() {
   return (
     <main>
       {/* 1. Animated Responsive Hero Slider */}
-      <HeroSlider slides={heroSlides} heroConfig={heroConfig} />
+      <HeroSlider slides={heroSlides} heroConfig={heroConfig} loading={loading} />
 
       {/* 2. Trust Indicators Strip */}
       <section className="ss-trust-strip" aria-label="Store guarantees">

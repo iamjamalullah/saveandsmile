@@ -84,6 +84,7 @@
 
 .ss-hero {
   position: relative;
+  width: 100%;
   border-radius: 22px;
   overflow: hidden;
   background: linear-gradient(135deg, #01464a 0%, #015f63 55%, #0bb5a6 100%);
@@ -91,14 +92,29 @@
   min-height: 440px;
 }
 
+.ss-hero-skeleton {
+  min-height: 440px;
+  background: linear-gradient(90deg, #01464a 25%, #026b70 50%, #01464a 75%);
+  background-size: 200% 100%;
+  animation: ssSkeletonShimmer 1.4s infinite linear;
+}
+
+@keyframes ssSkeletonShimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
 .ss-hero-track {
   display: flex;
+  width: 100%;
   transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
 .ss-hero-slide {
+  width: 100%;
   min-width: 100%;
+  flex: 0 0 100%;
   position: relative;
   min-height: 440px;
   display: flex;
@@ -108,7 +124,15 @@
 .ss-hero-media {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
+}
+
+.ss-hero-media picture {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .ss-hero-media img {
@@ -116,7 +140,7 @@
   height: 100%;
   object-fit: cover;
   display: block;
-  transform: scale(1.04);
+  transform: scale(1.03);
   transition: transform 6s ease-out;
 }
 

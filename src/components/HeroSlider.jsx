@@ -16,6 +16,7 @@ const DEFAULT_CFG = {
 export default function HeroSlider({
   slides = [],
   heroConfig = DEFAULT_CFG,
+  loading = false,
   previewDevice = 'auto', // 'auto' | 'desktop' | 'tablet' | 'mobile'
   isPreview = false,
 }) {
@@ -27,6 +28,14 @@ export default function HeroSlider({
 
   if (!cfg.enabled && !isPreview) {
     return null
+  }
+
+  if (loading && slides.length === 0 && !isPreview) {
+    return (
+      <section className="ss-hero-wrap" aria-label="Loading featured promotions">
+        <div className="ss-hero ss-hero-skeleton" />
+      </section>
+    )
   }
 
   const displaySlides = slides.length > 0
@@ -145,7 +154,7 @@ export default function HeroSlider({
       onBlur={() => setPaused(false)}
     >
       <div
-        className={`ss-hero ss-hero-${transitionMode} ${previewDevice === 'mobile' ? 'is-mobile-preview' : ''}`}
+        className={`ss-hero ss-hero-mode-${transitionMode} ${previewDevice === 'mobile' ? 'is-mobile-preview' : ''}`}
         onTouchStart={(e) => {
           touchStartX.current = e.touches[0].clientX
         }}
@@ -161,10 +170,11 @@ export default function HeroSlider({
           style={
             transitionMode === 'slide'
               ? {
+                  width: '100%',
                   transform: `translate3d(-${index * 100}%, 0, 0)`,
                   transition: `transform ${speedMs}ms cubic-bezier(0.22, 1, 0.36, 1)`,
                 }
-              : { display: 'grid' }
+              : { display: 'grid', width: '100%' }
           }
         >
           {displaySlides.map((s, idx) => {

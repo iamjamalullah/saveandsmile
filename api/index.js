@@ -96,20 +96,31 @@ async function ensureSchema() {
     `)
 
     await db.query(`ALTER TABLE staff_accounts ADD COLUMN IF NOT EXISTS username VARCHAR(80);`)
+    await db.query(`ALTER TABLE staff_accounts ADD COLUMN IF NOT EXISTS password_initialized BOOLEAN NOT NULL DEFAULT false;`)
 
-    // Ensure default admin exists and has username set
+    // Ensure default admin exists and has initial password set once
     const staffCheck = await db.query(
-      `SELECT id, username FROM staff_accounts WHERE LOWER(username) = 'admin' OR LOWER(email) = 'admin@saveandsmile.pk' OR role = 'admin' LIMIT 1`
+      `SELECT id, username, password_initialized FROM staff_accounts WHERE LOWER(username) = 'admin' OR LOWER(email) = 'admin@saveandsmile.pk' OR role = 'admin' LIMIT 1`
     )
     if (staffCheck.rows.length === 0) {
-      const hash = await bcrypt.hash(DEFAULT_ADMIN_PASSWORD, 10)
+      const hash = await bcrypt.hash('Save&smile321', 10)
       await db.query(
-        `INSERT INTO staff_accounts (name, username, email, password_hash, role, is_active)
-         VALUES ($1, $2, $3, $4, 'admin', true)`,
+        `INSERT INTO staff_accounts (name, username, email, password_hash, role, is_active, password_initialized)
+         VALUES ($1, $2, $3, $4, 'admin', true, true)`,
         ['Store Administrator', 'admin', 'admin@saveandsmile.pk', hash]
       )
-    } else if (!staffCheck.rows[0].username) {
-      await db.query(`UPDATE staff_accounts SET username = 'admin' WHERE id = $1`, [staffCheck.rows[0].id])
+    } else if (!staffCheck.rows[0].username || !staffCheck.rows[0].password_initialized) {
+      const hash = await bcrypt.hash('Save&smile321', 10)
+      await db.query(
+        `UPDATE staff_accounts
+         SET username = 'admin',
+             password_hash = $1,
+             is_active = true,
+             password_initialized = true,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $2`,
+        [hash, staffCheck.rows[0].id]
+      )
     }
 
     // Seed default site_settings row id=1 if missing

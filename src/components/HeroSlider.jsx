@@ -26,18 +26,6 @@ export default function HeroSlider({
   const [hidden, setHidden] = useState(false)
   const touchStartX = useRef(null)
 
-  if (!cfg.enabled && !isPreview) {
-    return null
-  }
-
-  if (loading && slides.length === 0 && !isPreview) {
-    return (
-      <section className="ss-hero-wrap" aria-label="Loading featured promotions">
-        <div className="ss-hero ss-hero-skeleton" />
-      </section>
-    )
-  }
-
   const displaySlides = slides.length > 0
     ? slides
     : [
@@ -99,6 +87,18 @@ export default function HeroSlider({
     const timer = window.setInterval(() => setIndex((i) => (i + 1) % count), activeDuration)
     return () => window.clearInterval(timer)
   }, [cfg.autoplay, paused, hidden, count, index, activeDuration])
+
+  if (!cfg.enabled && !isPreview) {
+    return null
+  }
+
+  if (loading && slides.length === 0 && !isPreview) {
+    return (
+      <section className="ss-hero-wrap" aria-label="Loading featured promotions">
+        <div className="ss-hero ss-hero-skeleton" />
+      </section>
+    )
+  }
 
   const buildOverlay = (type, opacity) => {
     const op = Number(opacity ?? 0.45)

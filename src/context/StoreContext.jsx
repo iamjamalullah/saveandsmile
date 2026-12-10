@@ -40,6 +40,7 @@ export function StoreProvider({ children }) {
   const [heroConfig, setHeroConfig] = useState(DEFAULT_HERO_CONFIG)
   const [categorySliderConfig, setCategorySliderConfig] = useState(DEFAULT_CATEGORY_SLIDER_CONFIG)
   const [categories, setCategories] = useState([])
+  const [collections, setCollections] = useState([])
   const [products, setProducts] = useState([])
   const [reviews, setReviews] = useState([])
   const [loading, setLoading] = useState(true)
@@ -56,6 +57,7 @@ export function StoreProvider({ children }) {
 
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false)
   const [quickViewProduct, setQuickViewProduct] = useState(null)
+  const [quickAddProduct, setQuickAddProduct] = useState(null)
   const [toast, setToast] = useState(null)
 
   const showToast = useCallback((message, type = 'success') => {
@@ -72,6 +74,7 @@ export function StoreProvider({ children }) {
       if (data.heroConfig) setHeroConfig({ ...DEFAULT_HERO_CONFIG, ...data.heroConfig })
       if (data.categorySliderConfig) setCategorySliderConfig({ ...DEFAULT_CATEGORY_SLIDER_CONFIG, ...data.categorySliderConfig })
       setCategories(data.categories || [])
+      setCollections(data.collections || [])
       setProducts(data.products || [])
       setReviews(data.reviews || [])
     } catch {
@@ -97,11 +100,21 @@ export function StoreProvider({ children }) {
     localStorage.setItem(RECENT_KEY, JSON.stringify(recentIds))
   }, [recentIds])
 
-  const addToCart = useCallback((product, quantity = 1, variantLabel = '') => {
+  const addToCart = useCallback((product, quantity = 1, variantOrLabel = '') => {
     if (!product) return
+    const opts = typeof variantOrLabel === 'object' && variantOrLabel !== null
+      ? variantOrLabel
+      : { variantLabel: String(variantOrLabel || '') }
+    const variantLabel = opts.variantLabel || [opts.designName, opts.colorName, opts.sizeName].filter(Boolean).join(' / ')
+    const unitPrice = Number(opts.price ?? product.price)
+    const itemImage = opts.image || product.images?.[0] || ''
+
     setCart((prev) => {
       const idx = prev.findIndex(
-        (item) => item.productId === product.id && (item.variantLabel || '') === variantLabel
+        (item) =>
+          item.productId === product.id &&
+          (item.variantId || null) === (opts.variantId || null) &&
+          (item.variantLabel || '') === variantLabel
       )
       if (idx > -1) {
         const next = [...prev]
@@ -112,10 +125,15 @@ export function StoreProvider({ children }) {
         ...prev,
         {
           productId: product.id,
+          variantId: opts.variantId || null,
+          sku: opts.sku || product.sku || '',
+          colorName: opts.colorName || '',
+          designName: opts.designName || '',
+          sizeName: opts.sizeName || '',
           slug: product.slug,
           name: product.name,
-          price: Number(product.price),
-          image: product.images?.[0] || '',
+          price: unitPrice,
+          image: itemImage,
           variantLabel,
           quantity,
         },
@@ -169,6 +187,7 @@ export function StoreProvider({ children }) {
         heroConfig,
         categorySliderConfig,
         categories,
+        collections,
         products,
         reviews,
         loading,
@@ -186,6 +205,8 @@ export function StoreProvider({ children }) {
         toggleWishlist,
         quickViewProduct,
         setQuickViewProduct,
+        quickAddProduct,
+        setQuickAddProduct,
         recentIds,
         addRecentlyViewed,
         toast,

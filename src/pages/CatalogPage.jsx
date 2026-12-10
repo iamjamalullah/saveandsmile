@@ -4,21 +4,26 @@ import { Search, SlidersHorizontal } from 'lucide-react'
 import { useStore } from '../context/StoreContext'
 import ProductCard from '../components/ProductCard'
 
-export default function CatalogPage() {
+export default function CatalogPage({ isCollection = false }) {
   const { slug } = useParams()
   const [searchParams] = useSearchParams()
-  const { products, categories, recentIds } = useStore()
+  const { products, categories, collections = [], recentIds } = useStore()
 
   const [query, setQuery] = useState(searchParams.get('q') || '')
-  const [selectedCat, setSelectedCat] = useState(slug || '')
+  const [selectedCat, setSelectedCat] = useState(!isCollection ? (slug || '') : '')
   const [sortBy, setSortBy] = useState(searchParams.get('sort') || 'newest')
   const [maxPrice, setMaxPrice] = useState(50000)
   const [inStockOnly, setInStockOnly] = useState(false)
 
-  const activeCategorySlug = slug || selectedCat
+  const activeCategorySlug = !isCollection ? (slug || selectedCat) : ''
+  const activeCollection = isCollection ? collections.find((c) => c.slug === slug) : null
 
   const filtered = useMemo(() => {
     let list = [...products]
+
+    if (isCollection && activeCollection) {
+      list = list.filter((p) => (p.collectionIds || []).includes(activeCollection.id))
+    }
 
     if (activeCategorySlug) {
       const catObj = categories.find((c) => c.slug === activeCategorySlug)
@@ -46,7 +51,7 @@ export default function CatalogPage() {
     else if (sortBy === 'rating') list.sort((a, b) => (b.rating || 0) - (a.rating || 0))
 
     return list
-  }, [products, categories, activeCategorySlug, query, maxPrice, inStockOnly, sortBy])
+  }, [products, categories, isCollection, activeCollection, activeCategorySlug, query, maxPrice, inStockOnly, sortBy])
 
   const recentlyViewed = useMemo(
     () => recentIds.map((id) => products.find((p) => p.id === id)).filter(Boolean).slice(0, 4),
@@ -58,12 +63,19 @@ export default function CatalogPage() {
   return (
     <main className="ss-section">
       <div className="ss-container">
+        {activeCollection?.bannerUrl && (
+          <div style={{ borderRadius: 18, overflow: 'hidden', marginBottom: 24, maxHeight: 280 }}>
+            <img src={activeCollection.bannerUrl} alt={activeCollection.name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+          </div>
+        )}
         <div className="ss-section-head">
           <div>
-            <div className="ss-section-eyebrow">Save &amp; Smile Catalog</div>
-            <h1 className="ss-section-title">{activeCatObj ? activeCatObj.name : 'All Products'}</h1>
+            <div className="ss-section-eyebrow">Save &amp; Smile Collection</div>
+            <h1 className="ss-section-title">
+              {activeCollection ? activeCollection.name : activeCatObj ? activeCatObj.name : 'All Products'}
+            </h1>
             <p className="ss-section-sub">
-              {activeCatObj?.description || `Showing ${filtered.length} product(s)`}
+              {activeCollection?.description || activeCatObj?.description || `Showing ${filtered.length} product(s)`}
             </p>
           </div>
         </div>

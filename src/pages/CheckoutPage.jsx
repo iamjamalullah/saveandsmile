@@ -63,6 +63,11 @@ export default function CheckoutPage() {
           discountAmount,
           items: cart.map((i) => ({
             productId: i.productId,
+            variantId: i.variantId || null,
+            colorName: i.colorName || '',
+            designName: i.designName || '',
+            sizeName: i.sizeName || '',
+            selectedImage: i.image || '',
             variantLabel: i.variantLabel,
             quantity: i.quantity,
           })),
@@ -154,9 +159,12 @@ export default function CheckoutPage() {
               <h3>Order Summary</h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
                 {cart.map((item) => (
-                  <div key={`${item.productId}-${item.variantLabel}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}>
-                    <span>{item.name} × {item.quantity}</span>
-                    <b>Rs. {(item.price * item.quantity).toLocaleString()}</b>
+                  <div key={`${item.productId}-${item.variantId}-${item.variantLabel}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}>
+                    <div>
+                      <span>{item.name} × {item.quantity}</span>
+                      {item.variantLabel && <div style={{ fontSize: 11.5, color: '#64748b' }}>{item.variantLabel}</div>}
+                    </div>
+                    <b>PKR {(item.price * item.quantity).toLocaleString()}</b>
                   </div>
                 ))}
               </div>

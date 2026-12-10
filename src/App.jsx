@@ -5,6 +5,7 @@ import Header from './components/Header'
 import Footer from './components/Footer'
 import CartDrawer from './components/CartDrawer'
 import QuickViewModal from './components/QuickViewModal'
+import QuickAddModal from './components/QuickAddModal'
 import HomePage from './pages/HomePage'
 import CatalogPage from './pages/CatalogPage'
 import ProductDetailPage from './pages/ProductDetailPage'
@@ -35,6 +36,7 @@ function StorefrontLayout() {
       <Footer />
       <CartDrawer />
       <QuickViewModal />
+      <QuickAddModal />
       {toast && <div className="ss-toast">{toast.message}</div>}
     </>
   )
@@ -52,6 +54,7 @@ export default function App() {
               <Route path="/shop" element={<CatalogPage />} />
               <Route path="/categories" element={<CategoriesPage />} />
               <Route path="/category/:slug" element={<CatalogPage />} />
+              <Route path="/collection/:slug" element={<CatalogPage isCollection />} />
               <Route path="/product/:slug" element={<ProductDetailPage />} />
               <Route path="/cart" element={<CheckoutPage />} />
               <Route path="/checkout" element={<CheckoutPage />} />

@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { DEFAULT_CATEGORY_SLIDER_CONFIG, DEFAULT_HERO_CONFIG, DEFAULT_NAV_LINKS, DEFAULT_SITE_SETTINGS, ensureSchema, getPool } from '../server/db.js'
 import { deleteFromSupabase, uploadWebpToSupabase } from '../server/storage.js'
+import { hydrateProducts, syncProductVariations } from '../server/products.js'
 
 const app = express()
 app.use(cors())
@@ -215,7 +216,7 @@ app.get('/api/storefront', async (req, res) => {
       return res.json({ heroSlides: [], heroConfig: DEFAULT_HERO_CONFIG, categories: [], products: [], reviews: [] })
     }
     await ensureSchema()
-    const [slidesRes, settingsRes, catsRes, prodsRes, reviewsRes] = await Promise.all([
+    const [slidesRes, settingsRes, catsRes, colsRes, prodsRes, reviewsRes] = await Promise.all([
       db.query(`
         SELECT * FROM hero_slides
         WHERE is_active = true
@@ -232,13 +233,18 @@ app.get('/api/storefront', async (req, res) => {
         ORDER BY sort_order ASC, id ASC
       `),
       db.query(`
+        SELECT * FROM product_collections
+        WHERE is_active = true AND (status IS NULL OR status = 'published')
+        ORDER BY sort_order ASC, id ASC
+      `),
+      db.query(`
         SELECT p.*,
                COALESCE(ARRAY_AGG(DISTINCT pc.category_id) FILTER (WHERE pc.category_id IS NOT NULL), '{}') AS category_ids,
                COALESCE(ARRAY_AGG(DISTINCT c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS category_names
         FROM products p
         LEFT JOIN product_categories pc ON pc.product_id = p.id
         LEFT JOIN categories c ON c.id = pc.category_id
-        WHERE p.is_active = true
+        WHERE p.is_active = true AND (p.status IS NULL OR p.status = 'published')
         GROUP BY p.id
         ORDER BY p.created_at DESC, p.id DESC
       `),
@@ -255,12 +261,24 @@ app.get('/api/storefront', async (req, res) => {
       ? { ...DEFAULT_CATEGORY_SLIDER_CONFIG, ...catCfgRow }
       : DEFAULT_CATEGORY_SLIDER_CONFIG
 
+    const hydratedProducts = await hydrateProducts(db, prodsRes.rows)
+
     return res.json({
       heroSlides: slidesRes.rows.map(mapHeroSlideRow),
       heroConfig,
       categorySliderConfig,
       categories: catsRes.rows.map(mapCategoryRow),
-      products: prodsRes.rows.map(mapProductRow),
+      collections: colsRes.rows.map((col) => ({
+        id: col.id,
+        name: col.name,
+        slug: col.slug,
+        description: col.description || '',
+        bannerUrl: col.banner_url || '',
+        sortOrder: col.sort_order,
+        status: col.status || 'published',
+        isActive: col.is_active !== false,
+      })),
+      products: hydratedProducts,
       reviews: reviewsRes.rows.map((r) => ({
         id: r.id,
         productId: r.product_id,
@@ -571,6 +589,121 @@ app.delete('/api/hero-slides/:id', requireStaff(['super_admin', 'admin', 'conten
   }
 })
 
+app.post('/api/products/:id/duplicate', requireStaff(['super_admin', 'admin', 'product_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const orig = await db.query('SELECT * FROM products WHERE id=$1', [req.params.id])
+    if (!orig.rows.length) return res.status(404).json({ error: 'Product not found' })
+    const hydratedOrig = (await hydrateProducts(db, orig.rows))[0]
+    const newSlug = `${hydratedOrig.slug}-copy-${Date.now().toString().slice(-4)}`
+    const client = await db.connect()
+    try {
+      await client.query('BEGIN')
+      const ins = await client.query(
+        `INSERT INTO products (
+          name, slug, sku, barcode, brand, price, compare_at_price, stock, low_stock_threshold,
+          short_description, description, fabric_info, size_guide_url, specifications_json, images_json, video_url, variants_json,
+          is_featured, is_trending, is_bestseller, is_new, is_flash_sale, is_exclusive, status, is_active
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17::jsonb,$18,$19,$20,$21,$22,$23,'draft',true)
+        RETURNING *`,
+        [
+          `${hydratedOrig.name} (Copy)`, newSlug, hydratedOrig.sku ? `${hydratedOrig.sku}-COPY` : '',
+          hydratedOrig.barcode, hydratedOrig.brand, hydratedOrig.price, hydratedOrig.compareAtPrice,
+          hydratedOrig.stock, hydratedOrig.lowStockThreshold, hydratedOrig.shortDescription, hydratedOrig.description,
+          hydratedOrig.fabricInfo, hydratedOrig.sizeGuideUrl, JSON.stringify(hydratedOrig.specifications),
+          JSON.stringify(hydratedOrig.images), hydratedOrig.videoUrl, JSON.stringify(hydratedOrig.variants),
+          hydratedOrig.isFeatured, hydratedOrig.isTrending, hydratedOrig.isBestseller,
+          hydratedOrig.isNew, hydratedOrig.isFlashSale, hydratedOrig.isExclusive,
+        ]
+      )
+      await syncProductVariations(client, ins.rows[0].id, hydratedOrig)
+      await client.query('COMMIT')
+      const finalHydrated = await hydrateProducts(db, ins.rows)
+      return res.status(201).json(finalHydrated[0])
+    } catch (e) {
+      await client.query('ROLLBACK')
+      throw e
+    } finally {
+      client.release()
+    }
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+// ── Collections CRUD ─────────────────────────────────────────────────────────
+app.get('/api/collections', async (req, res) => {
+  setNoStore(res)
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const result = await db.query('SELECT * FROM product_collections ORDER BY sort_order ASC, id ASC')
+    return res.json(result.rows.map((c) => ({
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      description: c.description || '',
+      bannerUrl: c.banner_url || '',
+      sortOrder: Number(c.sort_order || 0),
+      status: c.status || 'published',
+      isActive: c.is_active !== false,
+    })))
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/collections', requireStaff(['super_admin', 'admin', 'product_manager', 'content_manager']), async (req, res) => {
+  try {
+    const b = req.body || {}
+    if (!b.name?.trim()) return res.status(400).json({ error: 'Collection name is required.' })
+    const db = getPool()
+    await ensureSchema()
+    const baseSlug = b.slug ? slugify(b.slug) : slugify(b.name)
+    const dup = await db.query('SELECT id FROM product_collections WHERE slug=$1 LIMIT 1', [baseSlug])
+    const slug = dup.rows.length ? `${baseSlug}-${Date.now().toString().slice(-4)}` : baseSlug
+    const ins = await db.query(
+      `INSERT INTO product_collections (name, slug, description, banner_url, sort_order, status, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [b.name.trim(), slug, b.description || '', b.bannerUrl || '', Number(b.sortOrder || 0), b.status === 'draft' ? 'draft' : 'published', b.isActive !== false]
+    )
+    const c = ins.rows[0]
+    return res.status(201).json({ id: c.id, name: c.name, slug: c.slug, description: c.description, bannerUrl: c.banner_url, sortOrder: c.sort_order, status: c.status, isActive: c.is_active })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.put('/api/collections/:id', requireStaff(['super_admin', 'admin', 'product_manager', 'content_manager']), async (req, res) => {
+  try {
+    const b = req.body || {}
+    const db = getPool()
+    await ensureSchema()
+    const slug = b.slug ? slugify(b.slug) : slugify(b.name)
+    const upd = await db.query(
+      `UPDATE product_collections SET name=$1, slug=$2, description=$3, banner_url=$4, sort_order=$5, status=$6, is_active=$7 WHERE id=$8 RETURNING *`,
+      [b.name.trim(), slug, b.description || '', b.bannerUrl || '', Number(b.sortOrder || 0), b.status === 'draft' ? 'draft' : 'published', b.isActive !== false, req.params.id]
+    )
+    if (!upd.rows.length) return res.status(404).json({ error: 'Collection not found' })
+    const c = upd.rows[0]
+    return res.json({ id: c.id, name: c.name, slug: c.slug, description: c.description, bannerUrl: c.banner_url, sortOrder: c.sort_order, status: c.status, isActive: c.is_active })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.delete('/api/collections/:id', requireStaff(['super_admin', 'admin', 'product_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    await db.query('DELETE FROM product_collections WHERE id=$1', [req.params.id])
+    return res.json({ success: true })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
 // ── Categories CRUD ──────────────────────────────────────────────────────────
 app.get('/api/categories', async (req, res) => {
   setNoStore(res)
@@ -686,6 +819,121 @@ app.delete('/api/categories/:id', requireStaff(['super_admin', 'admin', 'product
   }
 })
 
+app.post('/api/products/:id/duplicate', requireStaff(['super_admin', 'admin', 'product_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const orig = await db.query('SELECT * FROM products WHERE id=$1', [req.params.id])
+    if (!orig.rows.length) return res.status(404).json({ error: 'Product not found' })
+    const hydratedOrig = (await hydrateProducts(db, orig.rows))[0]
+    const newSlug = `${hydratedOrig.slug}-copy-${Date.now().toString().slice(-4)}`
+    const client = await db.connect()
+    try {
+      await client.query('BEGIN')
+      const ins = await client.query(
+        `INSERT INTO products (
+          name, slug, sku, barcode, brand, price, compare_at_price, stock, low_stock_threshold,
+          short_description, description, fabric_info, size_guide_url, specifications_json, images_json, video_url, variants_json,
+          is_featured, is_trending, is_bestseller, is_new, is_flash_sale, is_exclusive, status, is_active
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17::jsonb,$18,$19,$20,$21,$22,$23,'draft',true)
+        RETURNING *`,
+        [
+          `${hydratedOrig.name} (Copy)`, newSlug, hydratedOrig.sku ? `${hydratedOrig.sku}-COPY` : '',
+          hydratedOrig.barcode, hydratedOrig.brand, hydratedOrig.price, hydratedOrig.compareAtPrice,
+          hydratedOrig.stock, hydratedOrig.lowStockThreshold, hydratedOrig.shortDescription, hydratedOrig.description,
+          hydratedOrig.fabricInfo, hydratedOrig.sizeGuideUrl, JSON.stringify(hydratedOrig.specifications),
+          JSON.stringify(hydratedOrig.images), hydratedOrig.videoUrl, JSON.stringify(hydratedOrig.variants),
+          hydratedOrig.isFeatured, hydratedOrig.isTrending, hydratedOrig.isBestseller,
+          hydratedOrig.isNew, hydratedOrig.isFlashSale, hydratedOrig.isExclusive,
+        ]
+      )
+      await syncProductVariations(client, ins.rows[0].id, hydratedOrig)
+      await client.query('COMMIT')
+      const finalHydrated = await hydrateProducts(db, ins.rows)
+      return res.status(201).json(finalHydrated[0])
+    } catch (e) {
+      await client.query('ROLLBACK')
+      throw e
+    } finally {
+      client.release()
+    }
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+// ── Collections CRUD ─────────────────────────────────────────────────────────
+app.get('/api/collections', async (req, res) => {
+  setNoStore(res)
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const result = await db.query('SELECT * FROM product_collections ORDER BY sort_order ASC, id ASC')
+    return res.json(result.rows.map((c) => ({
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      description: c.description || '',
+      bannerUrl: c.banner_url || '',
+      sortOrder: Number(c.sort_order || 0),
+      status: c.status || 'published',
+      isActive: c.is_active !== false,
+    })))
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/collections', requireStaff(['super_admin', 'admin', 'product_manager', 'content_manager']), async (req, res) => {
+  try {
+    const b = req.body || {}
+    if (!b.name?.trim()) return res.status(400).json({ error: 'Collection name is required.' })
+    const db = getPool()
+    await ensureSchema()
+    const baseSlug = b.slug ? slugify(b.slug) : slugify(b.name)
+    const dup = await db.query('SELECT id FROM product_collections WHERE slug=$1 LIMIT 1', [baseSlug])
+    const slug = dup.rows.length ? `${baseSlug}-${Date.now().toString().slice(-4)}` : baseSlug
+    const ins = await db.query(
+      `INSERT INTO product_collections (name, slug, description, banner_url, sort_order, status, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [b.name.trim(), slug, b.description || '', b.bannerUrl || '', Number(b.sortOrder || 0), b.status === 'draft' ? 'draft' : 'published', b.isActive !== false]
+    )
+    const c = ins.rows[0]
+    return res.status(201).json({ id: c.id, name: c.name, slug: c.slug, description: c.description, bannerUrl: c.banner_url, sortOrder: c.sort_order, status: c.status, isActive: c.is_active })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.put('/api/collections/:id', requireStaff(['super_admin', 'admin', 'product_manager', 'content_manager']), async (req, res) => {
+  try {
+    const b = req.body || {}
+    const db = getPool()
+    await ensureSchema()
+    const slug = b.slug ? slugify(b.slug) : slugify(b.name)
+    const upd = await db.query(
+      `UPDATE product_collections SET name=$1, slug=$2, description=$3, banner_url=$4, sort_order=$5, status=$6, is_active=$7 WHERE id=$8 RETURNING *`,
+      [b.name.trim(), slug, b.description || '', b.bannerUrl || '', Number(b.sortOrder || 0), b.status === 'draft' ? 'draft' : 'published', b.isActive !== false, req.params.id]
+    )
+    if (!upd.rows.length) return res.status(404).json({ error: 'Collection not found' })
+    const c = upd.rows[0]
+    return res.json({ id: c.id, name: c.name, slug: c.slug, description: c.description, bannerUrl: c.banner_url, sortOrder: c.sort_order, status: c.status, isActive: c.is_active })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.delete('/api/collections/:id', requireStaff(['super_admin', 'admin', 'product_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    await db.query('DELETE FROM product_collections WHERE id=$1', [req.params.id])
+    return res.json({ success: true })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
 // ── Products CRUD & Search ───────────────────────────────────────────────────
 app.get('/api/products', async (req, res) => {
   try {
@@ -735,13 +983,15 @@ app.get('/api/products', async (req, res) => {
        ORDER BY ${orderClause}`,
       params
     )
-    return res.json(result.rows.map(mapProductRow))
+    const hydrated = await hydrateProducts(db, result.rows)
+    return res.json(hydrated)
   } catch (err) {
     return res.status(500).json({ error: err.message })
   }
 })
 
 app.get('/api/products/:slug', async (req, res) => {
+  setNoStore(res)
   try {
     const db = getPool()
     await ensureSchema()
@@ -758,7 +1008,8 @@ app.get('/api/products/:slug', async (req, res) => {
       [req.params.slug]
     )
     if (!result.rows.length) return res.status(404).json({ error: 'Product not found' })
-    return res.json(mapProductRow(result.rows[0]))
+    const hydrated = await hydrateProducts(db, result.rows)
+    return res.json(hydrated[0])
   } catch (err) {
     return res.status(500).json({ error: err.message })
   }
@@ -777,34 +1028,31 @@ app.post('/api/products', requireStaff(['super_admin', 'admin', 'product_manager
     const ins = await client.query(
       `INSERT INTO products (
         name, slug, sku, barcode, brand, price, compare_at_price, stock, low_stock_threshold,
-        short_description, description, specifications_json, images_json, video_url, variants_json,
-        is_featured, is_trending, is_bestseller, is_new, is_flash_sale, flash_sale_end,
-        seo_title, seo_description, is_active
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb,$14,$15::jsonb,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+        short_description, description, fabric_info, size_guide_url, specifications_json, images_json, video_url, variants_json,
+        is_featured, is_trending, is_bestseller, is_new, is_flash_sale, is_exclusive, flash_sale_end,
+        seo_title, seo_description, status, is_active
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17::jsonb,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)
       RETURNING *`,
       [
         b.name.trim(), slug, b.sku || '', b.barcode || '', b.brand || 'Save & Smile',
         Number(b.price || 0), b.compareAtPrice ? Number(b.compareAtPrice) : null,
         Number(b.stock || 0), Number(b.lowStockThreshold ?? 5),
-        b.shortDescription || '', b.description || '',
+        b.shortDescription || '', b.description || '', b.fabricInfo || '', b.sizeGuideUrl || '',
         JSON.stringify(Array.isArray(b.specifications) ? b.specifications : []),
         JSON.stringify(Array.isArray(b.images) ? b.images : []),
         b.videoUrl || '',
         JSON.stringify(Array.isArray(b.variants) ? b.variants : []),
         Boolean(b.isFeatured), Boolean(b.isTrending), Boolean(b.isBestseller),
-        b.isNew !== false, Boolean(b.isFlashSale), b.flashSaleEnd || null,
-        b.seoTitle || '', b.seoDescription || '', b.isActive !== false,
+        b.isNew !== false, Boolean(b.isFlashSale), Boolean(b.isExclusive), b.flashSaleEnd || null,
+        b.seoTitle || '', b.seoDescription || '', b.status === 'draft' ? 'draft' : 'published', b.isActive !== false,
       ]
     )
 
     const product = ins.rows[0]
-    const catIds = Array.isArray(b.categoryIds) ? b.categoryIds.map(Number).filter(Boolean) : []
-    for (const cid of catIds) {
-      await client.query('INSERT INTO product_categories (product_id, category_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [product.id, cid])
-    }
-
+    await syncProductVariations(client, product.id, b)
     await client.query('COMMIT')
-    return res.status(201).json(mapProductRow({ ...product, category_ids: catIds }))
+    const hydrated = await hydrateProducts(db, [product])
+    return res.status(201).json(hydrated[0])
   } catch (err) {
     await client.query('ROLLBACK')
     return res.status(500).json({ error: err.message })
@@ -824,23 +1072,23 @@ app.put('/api/products/:id', requireStaff(['super_admin', 'admin', 'product_mana
     const upd = await client.query(
       `UPDATE products
        SET name=$1, sku=$2, barcode=$3, brand=$4, price=$5, compare_at_price=$6, stock=$7,
-           low_stock_threshold=$8, short_description=$9, description=$10,
-           specifications_json=$11::jsonb, images_json=$12::jsonb, video_url=$13, variants_json=$14::jsonb,
-           is_featured=$15, is_trending=$16, is_bestseller=$17, is_new=$18, is_flash_sale=$19,
-           flash_sale_end=$20, seo_title=$21, seo_description=$22, is_active=$23, updated_at=CURRENT_TIMESTAMP
-       WHERE id=$24 RETURNING *`,
+           low_stock_threshold=$8, short_description=$9, description=$10, fabric_info=$11, size_guide_url=$12,
+           specifications_json=$13::jsonb, images_json=$14::jsonb, video_url=$15, variants_json=$16::jsonb,
+           is_featured=$17, is_trending=$18, is_bestseller=$19, is_new=$20, is_flash_sale=$21, is_exclusive=$22,
+           flash_sale_end=$23, seo_title=$24, seo_description=$25, status=$26, is_active=$27, updated_at=CURRENT_TIMESTAMP
+       WHERE id=$28 RETURNING *`,
       [
         b.name.trim(), b.sku || '', b.barcode || '', b.brand || 'Save & Smile',
         Number(b.price || 0), b.compareAtPrice ? Number(b.compareAtPrice) : null,
         Number(b.stock || 0), Number(b.lowStockThreshold ?? 5),
-        b.shortDescription || '', b.description || '',
+        b.shortDescription || '', b.description || '', b.fabricInfo || '', b.sizeGuideUrl || '',
         JSON.stringify(Array.isArray(b.specifications) ? b.specifications : []),
         JSON.stringify(Array.isArray(b.images) ? b.images : []),
         b.videoUrl || '',
         JSON.stringify(Array.isArray(b.variants) ? b.variants : []),
         Boolean(b.isFeatured), Boolean(b.isTrending), Boolean(b.isBestseller),
-        b.isNew !== false, Boolean(b.isFlashSale), b.flashSaleEnd || null,
-        b.seoTitle || '', b.seoDescription || '', b.isActive !== false,
+        b.isNew !== false, Boolean(b.isFlashSale), Boolean(b.isExclusive), b.flashSaleEnd || null,
+        b.seoTitle || '', b.seoDescription || '', b.status === 'draft' ? 'draft' : 'published', b.isActive !== false,
         req.params.id,
       ]
     )
@@ -849,14 +1097,10 @@ app.put('/api/products/:id', requireStaff(['super_admin', 'admin', 'product_mana
       return res.status(404).json({ error: 'Product not found' })
     }
 
-    await client.query('DELETE FROM product_categories WHERE product_id=$1', [req.params.id])
-    const catIds = Array.isArray(b.categoryIds) ? b.categoryIds.map(Number).filter(Boolean) : []
-    for (const cid of catIds) {
-      await client.query('INSERT INTO product_categories (product_id, category_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [req.params.id, cid])
-    }
-
+    await syncProductVariations(client, req.params.id, b)
     await client.query('COMMIT')
-    return res.json(mapProductRow({ ...upd.rows[0], category_ids: catIds }))
+    const hydrated = await hydrateProducts(db, upd.rows)
+    return res.json(hydrated[0])
   } catch (err) {
     await client.query('ROLLBACK')
     return res.status(500).json({ error: err.message })
@@ -874,6 +1118,121 @@ app.delete('/api/products/:id', requireStaff(['super_admin', 'admin', 'product_m
     await db.query('DELETE FROM products WHERE id=$1', [req.params.id])
     const imgs = Array.isArray(existing.rows[0].images_json) ? existing.rows[0].images_json : []
     await Promise.all(imgs.filter(Boolean).map(deleteFromSupabase))
+    return res.json({ success: true })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/products/:id/duplicate', requireStaff(['super_admin', 'admin', 'product_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const orig = await db.query('SELECT * FROM products WHERE id=$1', [req.params.id])
+    if (!orig.rows.length) return res.status(404).json({ error: 'Product not found' })
+    const hydratedOrig = (await hydrateProducts(db, orig.rows))[0]
+    const newSlug = `${hydratedOrig.slug}-copy-${Date.now().toString().slice(-4)}`
+    const client = await db.connect()
+    try {
+      await client.query('BEGIN')
+      const ins = await client.query(
+        `INSERT INTO products (
+          name, slug, sku, barcode, brand, price, compare_at_price, stock, low_stock_threshold,
+          short_description, description, fabric_info, size_guide_url, specifications_json, images_json, video_url, variants_json,
+          is_featured, is_trending, is_bestseller, is_new, is_flash_sale, is_exclusive, status, is_active
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17::jsonb,$18,$19,$20,$21,$22,$23,'draft',true)
+        RETURNING *`,
+        [
+          `${hydratedOrig.name} (Copy)`, newSlug, hydratedOrig.sku ? `${hydratedOrig.sku}-COPY` : '',
+          hydratedOrig.barcode, hydratedOrig.brand, hydratedOrig.price, hydratedOrig.compareAtPrice,
+          hydratedOrig.stock, hydratedOrig.lowStockThreshold, hydratedOrig.shortDescription, hydratedOrig.description,
+          hydratedOrig.fabricInfo, hydratedOrig.sizeGuideUrl, JSON.stringify(hydratedOrig.specifications),
+          JSON.stringify(hydratedOrig.images), hydratedOrig.videoUrl, JSON.stringify(hydratedOrig.variants),
+          hydratedOrig.isFeatured, hydratedOrig.isTrending, hydratedOrig.isBestseller,
+          hydratedOrig.isNew, hydratedOrig.isFlashSale, hydratedOrig.isExclusive,
+        ]
+      )
+      await syncProductVariations(client, ins.rows[0].id, hydratedOrig)
+      await client.query('COMMIT')
+      const finalHydrated = await hydrateProducts(db, ins.rows)
+      return res.status(201).json(finalHydrated[0])
+    } catch (e) {
+      await client.query('ROLLBACK')
+      throw e
+    } finally {
+      client.release()
+    }
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+// ── Collections CRUD ─────────────────────────────────────────────────────────
+app.get('/api/collections', async (req, res) => {
+  setNoStore(res)
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const result = await db.query('SELECT * FROM product_collections ORDER BY sort_order ASC, id ASC')
+    return res.json(result.rows.map((c) => ({
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      description: c.description || '',
+      bannerUrl: c.banner_url || '',
+      sortOrder: Number(c.sort_order || 0),
+      status: c.status || 'published',
+      isActive: c.is_active !== false,
+    })))
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/collections', requireStaff(['super_admin', 'admin', 'product_manager', 'content_manager']), async (req, res) => {
+  try {
+    const b = req.body || {}
+    if (!b.name?.trim()) return res.status(400).json({ error: 'Collection name is required.' })
+    const db = getPool()
+    await ensureSchema()
+    const baseSlug = b.slug ? slugify(b.slug) : slugify(b.name)
+    const dup = await db.query('SELECT id FROM product_collections WHERE slug=$1 LIMIT 1', [baseSlug])
+    const slug = dup.rows.length ? `${baseSlug}-${Date.now().toString().slice(-4)}` : baseSlug
+    const ins = await db.query(
+      `INSERT INTO product_collections (name, slug, description, banner_url, sort_order, status, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [b.name.trim(), slug, b.description || '', b.bannerUrl || '', Number(b.sortOrder || 0), b.status === 'draft' ? 'draft' : 'published', b.isActive !== false]
+    )
+    const c = ins.rows[0]
+    return res.status(201).json({ id: c.id, name: c.name, slug: c.slug, description: c.description, bannerUrl: c.banner_url, sortOrder: c.sort_order, status: c.status, isActive: c.is_active })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.put('/api/collections/:id', requireStaff(['super_admin', 'admin', 'product_manager', 'content_manager']), async (req, res) => {
+  try {
+    const b = req.body || {}
+    const db = getPool()
+    await ensureSchema()
+    const slug = b.slug ? slugify(b.slug) : slugify(b.name)
+    const upd = await db.query(
+      `UPDATE product_collections SET name=$1, slug=$2, description=$3, banner_url=$4, sort_order=$5, status=$6, is_active=$7 WHERE id=$8 RETURNING *`,
+      [b.name.trim(), slug, b.description || '', b.bannerUrl || '', Number(b.sortOrder || 0), b.status === 'draft' ? 'draft' : 'published', b.isActive !== false, req.params.id]
+    )
+    if (!upd.rows.length) return res.status(404).json({ error: 'Collection not found' })
+    const c = upd.rows[0]
+    return res.json({ id: c.id, name: c.name, slug: c.slug, description: c.description, bannerUrl: c.banner_url, sortOrder: c.sort_order, status: c.status, isActive: c.is_active })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.delete('/api/collections/:id', requireStaff(['super_admin', 'admin', 'product_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    await db.query('DELETE FROM product_collections WHERE id=$1', [req.params.id])
     return res.json({ success: true })
   } catch (err) {
     return res.status(500).json({ error: err.message })
@@ -1002,20 +1361,61 @@ app.post('/api/orders', async (req, res) => {
     let subtotal = 0
     const resolvedItems = []
     for (const it of items) {
-      const pRes = await client.query('SELECT id, name, price, stock FROM products WHERE id=$1 FOR UPDATE', [it.productId])
+      const pRes = await client.query('SELECT id, name, price, stock, sku, images_json FROM products WHERE id=$1 FOR UPDATE', [it.productId])
       if (!pRes.rows.length) throw new Error(`Product #${it.productId} not found`)
       const prod = pRes.rows[0]
       const qty = Math.max(1, Number(it.quantity || 1))
-      if (prod.stock < qty) throw new Error(`Insufficient stock for ${prod.name}`)
-      await client.query('UPDATE products SET stock = stock - $1 WHERE id=$2', [qty, prod.id])
-      const lineTotal = Number(prod.price) * qty
+
+      let unitPrice = Number(prod.price)
+      let sku = prod.sku || ''
+      let colorName = it.colorName || ''
+      let designName = it.designName || ''
+      let sizeName = it.sizeName || ''
+      let selectedImage = it.selectedImage || (Array.isArray(prod.images_json) ? prod.images_json[0] : '') || ''
+      let variantId = it.variantId ? Number(it.variantId) : null
+
+      if (variantId) {
+        const vRes = await client.query(
+          `SELECT pv.*, pc.name AS color_name, pd.name AS design_name, ps.name AS size_name
+           FROM product_variants pv
+           LEFT JOIN product_colors pc ON pc.id = pv.color_id
+           LEFT JOIN product_designs pd ON pd.id = pv.design_id
+           LEFT JOIN product_sizes ps ON ps.id = pv.size_id
+           WHERE pv.id = $1 AND pv.product_id = $2
+           FOR UPDATE`,
+          [variantId, prod.id]
+        )
+        if (!vRes.rows.length) throw new Error(`Selected variation not found for ${prod.name}`)
+        const variant = vRes.rows[0]
+        if (!variant.is_active) throw new Error(`Selected variation is unavailable for ${prod.name}`)
+        if (variant.stock < qty) throw new Error(`Insufficient stock for ${prod.name} (${variant.sku || 'Selected variation'})`)
+        await client.query('UPDATE product_variants SET stock = stock - $1 WHERE id = $2', [qty, variant.id])
+        unitPrice = Number(variant.price)
+        sku = variant.sku || sku
+        colorName = variant.color_name || colorName
+        designName = variant.design_name || designName
+        sizeName = variant.size_name || sizeName
+        if (variant.image_url) selectedImage = variant.image_url
+      } else {
+        if (prod.stock < qty) throw new Error(`Insufficient stock for ${prod.name}`)
+      }
+
+      await client.query('UPDATE products SET stock = GREATEST(0, stock - $1) WHERE id=$2', [qty, prod.id])
+      const lineTotal = unitPrice * qty
       subtotal += lineTotal
+      const labelParts = [designName, colorName, sizeName].filter(Boolean)
       resolvedItems.push({
         productId: prod.id,
+        variantId,
+        sku,
+        colorName,
+        designName,
+        sizeName,
+        selectedImage,
         productName: prod.name,
-        variantLabel: it.variantLabel || '',
+        variantLabel: labelParts.length ? labelParts.join(' / ') : (it.variantLabel || ''),
         quantity: qty,
-        unitPrice: Number(prod.price),
+        unitPrice,
         lineTotal,
       })
     }
@@ -1041,9 +1441,14 @@ app.post('/api/orders', async (req, res) => {
     const order = ordRes.rows[0]
     for (const ri of resolvedItems) {
       await client.query(
-        `INSERT INTO order_items (order_id, product_id, product_name, variant_label, quantity, unit_price, line_total)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [order.id, ri.productId, ri.productName, ri.variantLabel, ri.quantity, ri.unitPrice, ri.lineTotal]
+        `INSERT INTO order_items (
+          order_id, product_id, variant_id, sku, color_name, design_name, size_name, selected_image,
+          product_name, variant_label, quantity, unit_price, line_total
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        [
+          order.id, ri.productId, ri.variantId, ri.sku, ri.colorName, ri.designName, ri.sizeName,
+          ri.selectedImage, ri.productName, ri.variantLabel, ri.quantity, ri.unitPrice, ri.lineTotal,
+        ]
       )
     }
 
@@ -1088,8 +1493,11 @@ app.put('/api/orders/:id/status', requireStaff(['super_admin', 'admin', 'order_m
     }
     const prevStatus = cur.rows[0].order_status
     if (orderStatus === 'Cancelled' && prevStatus !== 'Cancelled') {
-      const items = await client.query('SELECT product_id, quantity FROM order_items WHERE order_id=$1', [req.params.id])
+      const items = await client.query('SELECT product_id, variant_id, quantity FROM order_items WHERE order_id=$1', [req.params.id])
       for (const it of items.rows) {
+        if (it.variant_id) {
+          await client.query('UPDATE product_variants SET stock = stock + $1 WHERE id=$2', [it.quantity, it.variant_id])
+        }
         if (it.product_id) {
           await client.query('UPDATE products SET stock = stock + $1 WHERE id=$2', [it.quantity, it.product_id])
         }

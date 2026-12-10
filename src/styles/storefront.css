@@ -663,11 +663,277 @@
   .ss-circ-arrow.next { right: 0; }
 }
 
-/* ── Product Grid & Advanced Product Card ─────────────────────────────────── */
+/* ── Product Grid & Luxury Portrait Card ──────────────────────────────────── */
 .ss-prod-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 18px;
+  gap: 20px;
+}
+
+.ss-luxury-card {
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.ss-luxury-media {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  background: #f1f5f9;
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.ss-luxury-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;
+}
+
+.ss-luxury-card:hover .ss-prod-img-main {
+  transform: scale(1.05);
+}
+
+.ss-luxury-card:hover .ss-prod-img-hover {
+  opacity: 1;
+  transform: scale(1.05);
+}
+
+.ss-luxury-badges {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  z-index: 3;
+}
+
+.ss-lux-badge {
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffffff;
+  border-radius: 2px;
+  width: fit-content;
+}
+
+.ss-lux-badge.is-sale { background: #dc2626; }
+.ss-lux-badge.is-dark { background: #0f172a; }
+
+.ss-lux-wish-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.92);
+  color: #0f172a;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  transition: all 0.2s ease;
+}
+
+.ss-lux-wish-btn:hover,
+.ss-lux-wish-btn.is-active {
+  background: #e11d48;
+  color: #ffffff;
+}
+
+.ss-lux-float-actions {
+  position: absolute;
+  bottom: 12px;
+  right: 10px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ss-lux-circle-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.96);
+  color: #0f172a;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.14);
+  transition: all 0.2s ease;
+}
+
+.ss-lux-circle-btn:hover {
+  background: var(--ss-theme-primary, #015f63);
+  color: #ffffff;
+  border-color: transparent;
+  transform: scale(1.06);
+}
+
+.ss-lux-dots {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  gap: 5px;
+}
+
+.ss-lux-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  border: none;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.ss-lux-dot.is-active {
+  width: 16px;
+  background: #ffffff;
+}
+
+.ss-luxury-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ss-lux-title {
+  margin: 0;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #0f172a;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ss-lux-subtitle {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ss-lux-price-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.ss-lux-price {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.ss-lux-compare {
+  font-size: 12.5px;
+  color: #94a3b8;
+  text-decoration: line-through;
+}
+
+.ss-lux-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ss-lux-swatch {
+  width: 24px;
+  height: 16px;
+  border-radius: 99px;
+  border: 1.5px solid rgba(15, 23, 42, 0.22);
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ss-lux-swatch.is-active {
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 3.5px #015f63;
+  transform: scale(1.06);
+}
+
+.ss-lux-designs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.ss-lux-design-chip {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ss-lux-design-chip img {
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
+.ss-lux-design-chip.is-active {
+  border-color: #015f63;
+  background: #ecfdf5;
+  color: #015f63;
+}
+
+.ss-lux-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.ss-lux-size-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.ss-lux-size-tag.is-out {
+  opacity: 0.45;
+  text-decoration: line-through;
 }
 
 .ss-prod-card {

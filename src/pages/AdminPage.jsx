@@ -8,6 +8,7 @@ import { DEFAULT_SITE_SETTINGS, useSiteSettings } from '../context/SiteSettingsC
 import { DEFAULT_CATEGORY_SLIDER_CONFIG, DEFAULT_HERO_CONFIG, useStore } from '../context/StoreContext'
 import HeroSliderManager from '../components/admin/HeroSliderManager'
 import CategorySliderManager from '../components/admin/CategorySliderManager'
+import ProductVariationManager from '../components/admin/ProductVariationManager'
 import { uploadWebpToBackend } from '../utils/webp'
 import '../styles/admin.css'
 
@@ -33,7 +34,9 @@ export default function AdminPage() {
   const [analytics, setAnalytics] = useState(null)
   const [slides, setSlides] = useState([])
   const [categories, setCategories] = useState([])
+  const [collections, setCollections] = useState([])
   const [products, setProducts] = useState([])
+  const [colForm, setColForm] = useState({ name: '', description: '', bannerUrl: '' })
   const [orders, setOrders] = useState([])
   const [coupons, setCoupons] = useState([])
   const [customers, setCustomers] = useState([])
@@ -79,10 +82,11 @@ export default function AdminPage() {
   const loadAllAdminData = useCallback(async () => {
     if (!token) return
     try {
-      const [an, sl, ca, pr, or, cp, cu] = await Promise.all([
+      const [an, sl, ca, co, pr, or, cp, cu] = await Promise.all([
         authFetch('/api/admin/analytics'),
         authFetch('/api/hero-slides'),
         authFetch('/api/categories'),
+        authFetch('/api/collections'),
         authFetch('/api/products?includeInactive=true'),
         authFetch('/api/orders'),
         authFetch('/api/coupons'),
@@ -91,6 +95,7 @@ export default function AdminPage() {
       setAnalytics(an)
       setSlides(sl)
       setCategories(ca)
+      setCollections(co)
       setProducts(pr)
       setOrders(or)
       setCoupons(cp)
@@ -277,6 +282,7 @@ export default function AdminPage() {
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
     { id: 'hero', label: `Hero Slides (${slides.length})`, icon: ImageIcon },
     { id: 'categories', label: `Categories (${categories.length})`, icon: Layers },
+    { id: 'collections', label: `Collections (${collections.length})`, icon: Layers },
     { id: 'products', label: `Products (${products.length})`, icon: Package },
     { id: 'orders', label: `Orders (${orders.length})`, icon: ShoppingBag },
     { id: 'coupons', label: `Coupons (${coupons.length})`, icon: Tag },
@@ -369,74 +375,64 @@ export default function AdminPage() {
           />
         )}
 
-        {/* 4. PRODUCTS */}
-        {activeTab === 'products' && (
+        {/* 3B. COLLECTIONS */}
+        {activeTab === 'collections' && (
           <div className="ss-admin-grid">
-            <form className="ss-admin-card" onSubmit={handleSaveProduct}>
-              <h3><Plus size={17} /> {editingProdId ? 'Edit Product' : 'Add New Product'}</h3>
-              <div className="ss-field"><label>Product Name *</label><input className="ss-input" required value={prodForm.name} onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })} /></div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-                <div className="ss-field"><label>Price (PKR) *</label><input type="number" className="ss-input" required value={prodForm.price} onChange={(e) => setProdForm({ ...prodForm, price: e.target.value })} /></div>
-                <div className="ss-field"><label>Old Price</label><input type="number" className="ss-input" value={prodForm.compareAtPrice} onChange={(e) => setProdForm({ ...prodForm, compareAtPrice: e.target.value })} /></div>
-                <div className="ss-field"><label>Stock</label><input type="number" className="ss-input" required value={prodForm.stock} onChange={(e) => setProdForm({ ...prodForm, stock: Number(e.target.value) })} /></div>
-              </div>
-              <div className="ss-field"><label>SKU</label><input className="ss-input" value={prodForm.sku} onChange={(e) => setProdForm({ ...prodForm, sku: e.target.value })} /></div>
-              <div className="ss-field"><label>Short Description</label><input className="ss-input" value={prodForm.shortDescription} onChange={(e) => setProdForm({ ...prodForm, shortDescription: e.target.value })} /></div>
-              <div className="ss-field"><label>Variants (comma-separated, e.g. Black, White)</label><input className="ss-input" value={prodForm.variantsText} onChange={(e) => setProdForm({ ...prodForm, variantsText: e.target.value })} /></div>
-              <div className="ss-field">
-                <label>Categories (Multi-select)</label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {categories.map((c) => (
-                    <label key={c.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12.5 }}>
-                      <input
-                        type="checkbox"
-                        checked={prodForm.categoryIds.includes(c.id)}
-                        onChange={(e) => setProdForm((p) => ({
-                          ...p,
-                          categoryIds: e.target.checked ? [...p.categoryIds, c.id] : p.categoryIds.filter((id) => id !== c.id),
-                        }))}
-                      />
-                      {c.name}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div className="ss-field">
-                <label>Homepage Badges</label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 12.5 }}>
-                  {[['isNew', 'New Arrival'], ['isTrending', 'Trending'], ['isBestseller', 'Best Seller'], ['isFlashSale', 'Flash Sale'], ['isFeatured', 'Featured']].map(([k, lbl]) => (
-                    <label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <input type="checkbox" checked={Boolean(prodForm[k])} onChange={(e) => setProdForm({ ...prodForm, [k]: e.target.checked })} /> {lbl}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div className="ss-field">
-                <label><Upload size={13} /> Upload Product Images (Auto WebP)</label>
-                <input type="file" accept="image/*" disabled={uploading} onChange={(e) => handleWebpUpload(e.target.files[0], 'products', (url) => setProdForm((p) => ({ ...p, images: [...p.images, url] })))} />
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-                  {prodForm.images.map((im, i) => <img key={i} src={im} alt="" style={{ width: 44, height: 44, borderRadius: 6, objectFit: 'cover' }} />)}
-                </div>
-              </div>
-              <button type="submit" className="ss-btn-primary" disabled={uploading}>{editingProdId ? 'Update Product' : 'Publish Product'}</button>
+            <form
+              className="ss-admin-card"
+              onSubmit={async (e) => {
+                e.preventDefault()
+                try {
+                  await authFetch('/api/collections', { method: 'POST', body: JSON.stringify(colForm) })
+                  setColForm({ name: '', description: '', bannerUrl: '' })
+                  await Promise.all([loadAllAdminData(), refreshStorefront()])
+                  notify('Collection created!')
+                } catch (err) { notify(err.message, true) }
+              }}
+            >
+              <h3><Plus size={17} /> Create Collection</h3>
+              <div className="ss-field"><label>Collection Name *</label><input className="ss-input" required value={colForm.name} onChange={(e) => setColForm({ ...colForm, name: e.target.value })} placeholder="e.g. Signature Edit" /></div>
+              <div className="ss-field"><label>Description</label><textarea className="ss-input" rows={2} value={colForm.description} onChange={(e) => setColForm({ ...colForm, description: e.target.value })} /></div>
+              <div className="ss-field"><label>Banner Image (Auto WebP)</label><input type="file" accept="image/*" onChange={(e) => handleWebpUpload(e.target.files[0], 'collections', (url) => setColForm((p) => ({ ...p, bannerUrl: url })))} /></div>
+              <button type="submit" className="ss-btn-primary">Save Collection</button>
             </form>
 
             <div className="ss-admin-card">
-              <h3>Products Catalog ({products.length})</h3>
-              {products.map((p) => (
-                <div key={p.id} className="ss-toggle-row">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    {p.images?.[0] && <img src={p.images[0]} alt="" style={{ width: 38, height: 38, borderRadius: 8, objectFit: 'cover' }} />}
-                    <div><b>{p.name}</b><div style={{ fontSize: 12, color: '#64748b' }}>Rs. {p.price} · Stock: {p.stock}</div></div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button type="button" className="ss-btn-outline" onClick={() => { setEditingProdId(p.id); setProdForm({ ...p, variantsText: (p.variants || []).map((v) => v.label).join(', ') }) }}>Edit</button>
-                    <button type="button" className="ss-btn-outline" style={{ color: '#dc2626' }} onClick={() => handleDeleteProduct(p.id)}><Trash2 size={14} /></button>
-                  </div>
+              <h3>All Collections ({collections.length})</h3>
+              {collections.map((c) => (
+                <div key={c.id} className="ss-toggle-row">
+                  <div><b>{c.name}</b> <small style={{ color: '#64748b' }}>/collection/{c.slug}</small></div>
+                  <button
+                    type="button"
+                    className="ss-btn-outline"
+                    style={{ color: '#dc2626' }}
+                    onClick={async () => {
+                      await authFetch(`/api/collections/${c.id}`, { method: 'DELETE' })
+                      await Promise.all([loadAllAdminData(), refreshStorefront()])
+                      notify('Collection deleted.')
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
                 </div>
               ))}
             </div>
           </div>
+        )}
+
+        {/* 4. PRODUCTS & VARIATION STUDIO */}
+        {activeTab === 'products' && (
+          <ProductVariationManager
+            products={products}
+            categories={categories}
+            collections={collections}
+            token={token}
+            authFetch={authFetch}
+            onReload={async () => {
+              await Promise.all([loadAllAdminData(), refreshStorefront()])
+            }}
+            notify={notify}
+          />
         )}
 
         {/* 5. ORDERS */}
@@ -448,7 +444,16 @@ export default function AdminPage() {
                 <div>
                   <b>{o.order_number}</b> — {o.customer_name} ({o.customer_phone})
                   <div style={{ fontSize: 12.5, color: '#64748b' }}>{o.city}: {o.address}</div>
-                  <div style={{ fontSize: 12.5, color: '#015f63', fontWeight: 700 }}>Total: Rs. {Number(o.total).toLocaleString()}</div>
+                  {Array.isArray(o.items) && o.items.length > 0 && (
+                    <div style={{ marginTop: 6, fontSize: 12, color: '#334155' }}>
+                      {o.items.map((it, idx) => (
+                        <div key={idx}>
+                          • {it.product_name} {it.variant_label ? `(${it.variant_label})` : ''} {it.sku ? `[${it.sku}]` : ''} × {it.quantity} — PKR {Number(it.line_total).toLocaleString()}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div style={{ fontSize: 12.5, color: '#015f63', fontWeight: 700, marginTop: 4 }}>Total: PKR {Number(o.total).toLocaleString()}</div>
                 </div>
                 <select className="ss-input" style={{ width: 170 }} value={o.order_status} onChange={(e) => handleOrderStatus(o.id, e.target.value)}>
                   {['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled', 'Returned'].map((st) => (

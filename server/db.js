@@ -264,6 +264,78 @@ export async function ensureSchema() {
       ALTER TABLE products ADD COLUMN IF NOT EXISTS seo_title VARCHAR(255) DEFAULT '';
       ALTER TABLE products ADD COLUMN IF NOT EXISTS seo_description TEXT DEFAULT '';
       ALTER TABLE products ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'published';
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS is_exclusive BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS fabric_info TEXT DEFAULT '';
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS size_guide_url VARCHAR(600) DEFAULT '';
+    `)
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS product_collections (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(160) NOT NULL,
+        slug VARCHAR(180) UNIQUE NOT NULL,
+        description TEXT DEFAULT '',
+        banner_url VARCHAR(600) DEFAULT '',
+        sort_order INTEGER DEFAULT 0,
+        status VARCHAR(20) NOT NULL DEFAULT 'published',
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS collection_products (
+        collection_id INTEGER REFERENCES product_collections(id) ON DELETE CASCADE,
+        product_id INTEGER REFERENCES products(id) ON DELETE CASCADE,
+        sort_order INTEGER DEFAULT 0,
+        PRIMARY KEY (collection_id, product_id)
+      );
+      CREATE TABLE IF NOT EXISTS product_colors (
+        id SERIAL PRIMARY KEY,
+        product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        name VARCHAR(100) NOT NULL,
+        hex_code VARCHAR(20) DEFAULT '#000000',
+        price_override NUMERIC(12,2) DEFAULT NULL,
+        images_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        sort_order INTEGER DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT true
+      );
+      CREATE TABLE IF NOT EXISTS product_designs (
+        id SERIAL PRIMARY KEY,
+        product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        name VARCHAR(140) NOT NULL,
+        code VARCHAR(60) DEFAULT '',
+        thumbnail_url VARCHAR(600) DEFAULT '',
+        description TEXT DEFAULT '',
+        price_override NUMERIC(12,2) DEFAULT NULL,
+        images_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        sort_order INTEGER DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT true
+      );
+      CREATE TABLE IF NOT EXISTS product_sizes (
+        id SERIAL PRIMARY KEY,
+        product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        name VARCHAR(60) NOT NULL,
+        price_adjustment NUMERIC(12,2) NOT NULL DEFAULT 0,
+        sort_order INTEGER DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT true
+      );
+      CREATE TABLE IF NOT EXISTS product_variants (
+        id SERIAL PRIMARY KEY,
+        product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        color_id INTEGER REFERENCES product_colors(id) ON DELETE CASCADE,
+        design_id INTEGER REFERENCES product_designs(id) ON DELETE CASCADE,
+        size_id INTEGER REFERENCES product_sizes(id) ON DELETE CASCADE,
+        sku VARCHAR(120) DEFAULT '',
+        price NUMERIC(12,2) NOT NULL DEFAULT 0,
+        compare_at_price NUMERIC(12,2) DEFAULT NULL,
+        stock INTEGER NOT NULL DEFAULT 0,
+        image_url VARCHAR(600) DEFAULT '',
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_product_variants_product ON product_variants(product_id);
+      CREATE INDEX IF NOT EXISTS idx_product_colors_product ON product_colors(product_id);
+      CREATE INDEX IF NOT EXISTS idx_product_designs_product ON product_designs(product_id);
+      CREATE INDEX IF NOT EXISTS idx_product_sizes_product ON product_sizes(product_id);
     `)
 
     await db.query(`
@@ -347,12 +419,24 @@ export async function ensureSchema() {
         id SERIAL PRIMARY KEY,
         order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
         product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+        variant_id INTEGER DEFAULT NULL,
+        sku VARCHAR(120) DEFAULT '',
+        color_name VARCHAR(100) DEFAULT '',
+        design_name VARCHAR(140) DEFAULT '',
+        size_name VARCHAR(60) DEFAULT '',
+        selected_image VARCHAR(600) DEFAULT '',
         product_name VARCHAR(255) NOT NULL,
         variant_label VARCHAR(160) DEFAULT '',
         quantity INTEGER NOT NULL DEFAULT 1,
         unit_price NUMERIC(12,2) NOT NULL DEFAULT 0,
         line_total NUMERIC(12,2) NOT NULL DEFAULT 0
       );
+      ALTER TABLE order_items ADD COLUMN IF NOT EXISTS variant_id INTEGER DEFAULT NULL;
+      ALTER TABLE order_items ADD COLUMN IF NOT EXISTS sku VARCHAR(120) DEFAULT '';
+      ALTER TABLE order_items ADD COLUMN IF NOT EXISTS color_name VARCHAR(100) DEFAULT '';
+      ALTER TABLE order_items ADD COLUMN IF NOT EXISTS design_name VARCHAR(140) DEFAULT '';
+      ALTER TABLE order_items ADD COLUMN IF NOT EXISTS size_name VARCHAR(60) DEFAULT '';
+      ALTER TABLE order_items ADD COLUMN IF NOT EXISTS selected_image VARCHAR(600) DEFAULT '';
     `)
 
     await db.query(`

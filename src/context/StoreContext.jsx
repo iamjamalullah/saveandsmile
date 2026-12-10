@@ -6,8 +6,20 @@ const RECENT_KEY = 'ss_recent_v2'
 
 const StoreContext = createContext(null)
 
+export const DEFAULT_HERO_CONFIG = {
+  enabled: true,
+  autoplay: true,
+  autoplayDuration: 5200,
+  transitionEffect: 'slide',
+  transitionSpeed: 650,
+  showArrows: true,
+  showDots: true,
+  showProgressBar: true,
+}
+
 export function StoreProvider({ children }) {
   const [heroSlides, setHeroSlides] = useState([])
+  const [heroConfig, setHeroConfig] = useState(DEFAULT_HERO_CONFIG)
   const [categories, setCategories] = useState([])
   const [products, setProducts] = useState([])
   const [reviews, setReviews] = useState([])
@@ -34,10 +46,11 @@ export function StoreProvider({ children }) {
 
   const refreshStorefront = useCallback(async () => {
     try {
-      const res = await fetch('/api/storefront')
+      const res = await fetch('/api/storefront', { cache: 'no-store' })
       if (!res.ok) throw new Error('Failed to load storefront')
       const data = await res.json()
       setHeroSlides(data.heroSlides || [])
+      if (data.heroConfig) setHeroConfig({ ...DEFAULT_HERO_CONFIG, ...data.heroConfig })
       setCategories(data.categories || [])
       setProducts(data.products || [])
       setReviews(data.reviews || [])
@@ -133,6 +146,7 @@ export function StoreProvider({ children }) {
     <StoreContext.Provider
       value={{
         heroSlides,
+        heroConfig,
         categories,
         products,
         reviews,

@@ -45,7 +45,7 @@ function ProductSection({ eyebrow, title, subtitle, products = [], viewAllTo = '
 }
 
 export default function HomePage() {
-  const { heroSlides, categories, products, reviews, loading } = useStore()
+  const { heroSlides, heroConfig, categories, products, reviews, loading } = useStore()
   const [countdown, setCountdown] = useState({ h: '08', m: '45', s: '30' })
 
   useEffect(() => {
@@ -70,7 +70,7 @@ export default function HomePage() {
   return (
     <main>
       {/* 1. Animated Responsive Hero Slider */}
-      <HeroSlider slides={heroSlides} />
+      <HeroSlider slides={heroSlides} heroConfig={heroConfig} />
 
       {/* 2. Trust Indicators Strip */}
       <section className="ss-trust-strip" aria-label="Store guarantees">

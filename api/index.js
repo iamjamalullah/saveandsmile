@@ -2,12 +2,18 @@ import express from 'express'
 import cors from 'cors'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import { DEFAULT_NAV_LINKS, DEFAULT_SITE_SETTINGS, ensureSchema, getPool } from '../server/db.js'
+import { DEFAULT_HERO_CONFIG, DEFAULT_NAV_LINKS, DEFAULT_SITE_SETTINGS, ensureSchema, getPool } from '../server/db.js'
 import { deleteFromSupabase, uploadWebpToSupabase } from '../server/storage.js'
 
 const app = express()
 app.use(cors())
 app.use(express.json({ limit: '10mb' }))
+
+function setNoStore(res) {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
+  res.setHeader('Pragma', 'no-cache')
+  res.setHeader('Expires', '0')
+}
 
 const JWT_SECRET = process.env.JWT_SECRET || 'saveandsmile-dev-jwt-secret-change-in-prod'
 const STAFF_ROLES = ['super_admin', 'admin', 'order_manager', 'product_manager', 'inventory_manager', 'content_manager', 'support']
@@ -44,7 +50,58 @@ function mapSettingsRow(row) {
     footer: row.footer_json && Object.keys(row.footer_json).length > 0
       ? { ...DEFAULT_SITE_SETTINGS.footer, ...row.footer_json }
       : DEFAULT_SITE_SETTINGS.footer,
+    heroConfig: row.hero_config_json && Object.keys(row.hero_config_json).length > 0
+      ? { ...DEFAULT_HERO_CONFIG, ...row.hero_config_json }
+      : DEFAULT_HERO_CONFIG,
     updatedAt: row.updated_at,
+  }
+}
+
+export function mapHeroSlideRow(s) {
+  const cfg = (s.config_json && typeof s.config_json === 'object') ? s.config_json : {}
+  return {
+    id: s.id,
+    label: s.label || '',
+    title: s.title || '',
+    subtitle: s.subtitle || '',
+    description: cfg.description || '',
+    primaryCtaText: s.primary_cta_text ?? 'Shop Now',
+    primaryCtaUrl: s.primary_cta_url || '/shop',
+    secondaryCtaText: s.secondary_cta_text || '',
+    secondaryCtaUrl: s.secondary_cta_url || '/categories',
+    desktopImage: s.desktop_image || '',
+    tabletImage: s.tablet_image || '',
+    mobileImage: s.mobile_image || '',
+    overlayType: s.overlay_type || 'gradient',
+    overlayOpacity: Number(s.overlay_opacity ?? 0.45),
+    animationStyle: s.animation_style || 'fade-up',
+    durationMs: Number(s.duration_ms || 5200),
+    sortOrder: Number(s.sort_order ?? 0),
+    isActive: s.is_active !== false,
+    status: s.status || 'published',
+    publishAt: s.publish_at || null,
+    expireAt: s.expire_at || null,
+    config: {
+      showLabel: cfg.showLabel ?? true,
+      showHeading: cfg.showHeading ?? true,
+      showSubtitle: cfg.showSubtitle ?? true,
+      showDescription: cfg.showDescription ?? true,
+      showPrimaryCta: cfg.showPrimaryCta ?? true,
+      showSecondaryCta: cfg.showSecondaryCta ?? true,
+      primaryCtaStyle: cfg.primaryCtaStyle || 'filled',
+      secondaryCtaStyle: cfg.secondaryCtaStyle || 'outline',
+      textColor: cfg.textColor || '#ffffff',
+      primaryBtnBg: cfg.primaryBtnBg || '#7ba62d',
+      primaryBtnColor: cfg.primaryBtnColor || '#ffffff',
+      secondaryBtnColor: cfg.secondaryBtnColor || '#ffffff',
+      desktopAlign: cfg.desktopAlign || 'left',
+      desktopVPos: cfg.desktopVPos || 'center',
+      desktopImgPos: cfg.desktopImgPos || 'center center',
+      mobileLayout: cfg.mobileLayout || 'overlay',
+      mobileAlign: cfg.mobileAlign || 'center',
+      mobileImgPos: cfg.mobileImgPos || 'center center',
+    },
+    createdAt: s.created_at,
   }
 }
 
@@ -130,14 +187,23 @@ app.get('/api/health', async (req, res) => {
 
 // ── Storefront Bundle ────────────────────────────────────────────────────────
 app.get('/api/storefront', async (req, res) => {
+  setNoStore(res)
   try {
     const db = getPool()
     if (!db) {
-      return res.json({ heroSlides: [], categories: [], products: [], reviews: [] })
+      return res.json({ heroSlides: [], heroConfig: DEFAULT_HERO_CONFIG, categories: [], products: [], reviews: [] })
     }
     await ensureSchema()
-    const [slidesRes, catsRes, prodsRes, reviewsRes] = await Promise.all([
-      db.query('SELECT * FROM hero_slides WHERE is_active = true ORDER BY sort_order ASC, id ASC'),
+    const [slidesRes, settingsRes, catsRes, prodsRes, reviewsRes] = await Promise.all([
+      db.query(`
+        SELECT * FROM hero_slides
+        WHERE is_active = true
+          AND (status IS NULL OR status = 'published')
+          AND (publish_at IS NULL OR publish_at <= NOW())
+          AND (expire_at IS NULL OR expire_at > NOW())
+        ORDER BY sort_order ASC, id ASC
+      `),
+      db.query('SELECT hero_config_json FROM site_settings WHERE id = 1'),
       db.query('SELECT * FROM categories WHERE is_active = true ORDER BY sort_order ASC, id ASC'),
       db.query(`
         SELECT p.*,
@@ -153,26 +219,14 @@ app.get('/api/storefront', async (req, res) => {
       db.query('SELECT * FROM reviews WHERE is_approved = true ORDER BY created_at DESC LIMIT 24'),
     ])
 
+    const heroConfigRow = settingsRes.rows[0]?.hero_config_json
+    const heroConfig = (heroConfigRow && Object.keys(heroConfigRow).length > 0)
+      ? { ...DEFAULT_HERO_CONFIG, ...heroConfigRow }
+      : DEFAULT_HERO_CONFIG
+
     return res.json({
-      heroSlides: slidesRes.rows.map((s) => ({
-        id: s.id,
-        label: s.label,
-        title: s.title,
-        subtitle: s.subtitle,
-        primaryCtaText: s.primary_cta_text,
-        primaryCtaUrl: s.primary_cta_url,
-        secondaryCtaText: s.secondary_cta_text,
-        secondaryCtaUrl: s.secondary_cta_url,
-        desktopImage: s.desktop_image,
-        tabletImage: s.tablet_image,
-        mobileImage: s.mobile_image,
-        overlayType: s.overlay_type,
-        overlayOpacity: Number(s.overlay_opacity ?? 0.45),
-        animationStyle: s.animation_style || 'fade-up',
-        durationMs: Number(s.duration_ms || 5200),
-        sortOrder: s.sort_order,
-        isActive: s.is_active,
-      })),
+      heroSlides: slidesRes.rows.map(mapHeroSlideRow),
+      heroConfig,
       categories: catsRes.rows.map((c) => ({
         id: c.id,
         name: c.name,
@@ -250,12 +304,28 @@ app.get('/api/auth/me', requireStaff(), (req, res) => {
 
 // ── Site / Header / Footer Settings ──────────────────────────────────────────
 app.get('/api/site-settings', async (req, res) => {
+  setNoStore(res)
   try {
     const db = getPool()
     if (!db) return res.json(DEFAULT_SITE_SETTINGS)
     await ensureSchema()
     const result = await db.query('SELECT * FROM site_settings WHERE id = 1')
     return res.json(mapSettingsRow(result.rows[0]))
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.put('/api/hero-config', requireStaff(['super_admin', 'admin', 'content_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const merged = { ...DEFAULT_HERO_CONFIG, ...(req.body || {}) }
+    const result = await db.query(
+      `UPDATE site_settings SET hero_config_json = $1::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = 1 RETURNING hero_config_json`,
+      [JSON.stringify(merged)]
+    )
+    return res.json(result.rows[0]?.hero_config_json || merged)
   } catch (err) {
     return res.status(500).json({ error: err.message })
   }
@@ -331,11 +401,27 @@ app.post('/api/upload', requireStaff(), async (req, res) => {
 
 // ── Hero Slides CRUD ─────────────────────────────────────────────────────────
 app.get('/api/hero-slides', async (req, res) => {
+  setNoStore(res)
   try {
     const db = getPool()
     await ensureSchema()
     const result = await db.query('SELECT * FROM hero_slides ORDER BY sort_order ASC, id ASC')
-    return res.json(result.rows)
+    return res.json(result.rows.map(mapHeroSlideRow))
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.put('/api/hero-slides/reorder', requireStaff(['super_admin', 'admin', 'content_manager']), async (req, res) => {
+  try {
+    const ids = Array.isArray(req.body?.orderedIds) ? req.body.orderedIds : []
+    const db = getPool()
+    await ensureSchema()
+    for (let i = 0; i < ids.length; i++) {
+      await db.query('UPDATE hero_slides SET sort_order = $1 WHERE id = $2', [i, ids[i]])
+    }
+    const result = await db.query('SELECT * FROM hero_slides ORDER BY sort_order ASC, id ASC')
+    return res.json(result.rows.map(mapHeroSlideRow))
   } catch (err) {
     return res.status(500).json({ error: err.message })
   }
@@ -346,23 +432,55 @@ app.post('/api/hero-slides', requireStaff(['super_admin', 'admin', 'content_mana
     const b = req.body || {}
     const db = getPool()
     await ensureSchema()
+    const cfg = { ...(b.config || {}), description: b.description || b.config?.description || '' }
     const resDb = await db.query(
       `INSERT INTO hero_slides (
         label, title, subtitle, primary_cta_text, primary_cta_url,
         secondary_cta_text, secondary_cta_url, desktop_image, tablet_image, mobile_image,
-        overlay_type, overlay_opacity, animation_style, duration_ms, sort_order, is_active
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+        overlay_type, overlay_opacity, animation_style, duration_ms, sort_order, is_active,
+        status, publish_at, expire_at, config_json
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb) RETURNING *`,
       [
         b.label || '', b.title || '', b.subtitle || '',
-        b.primaryCtaText || 'Shop Now', b.primaryCtaUrl || '/shop',
+        b.primaryCtaText ?? 'Shop Now', b.primaryCtaUrl || '/shop',
         b.secondaryCtaText || '', b.secondaryCtaUrl || '/categories',
         b.desktopImage || '', b.tabletImage || '', b.mobileImage || '',
         b.overlayType || 'gradient', Number(b.overlayOpacity ?? 0.45),
         b.animationStyle || 'fade-up', Number(b.durationMs || 5200),
         Number(b.sortOrder || 0), b.isActive !== false,
+        b.status === 'draft' ? 'draft' : 'published',
+        b.publishAt || null, b.expireAt || null,
+        JSON.stringify(cfg),
       ]
     )
-    return res.status(201).json(resDb.rows[0])
+    return res.status(201).json(mapHeroSlideRow(resDb.rows[0]))
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/hero-slides/:id/duplicate', requireStaff(['super_admin', 'admin', 'content_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const existing = await db.query('SELECT * FROM hero_slides WHERE id = $1', [req.params.id])
+    if (!existing.rows.length) return res.status(404).json({ error: 'Slide not found' })
+    const s = existing.rows[0]
+    const ins = await db.query(
+      `INSERT INTO hero_slides (
+        label, title, subtitle, primary_cta_text, primary_cta_url,
+        secondary_cta_text, secondary_cta_url, desktop_image, tablet_image, mobile_image,
+        overlay_type, overlay_opacity, animation_style, duration_ms, sort_order, is_active,
+        status, publish_at, expire_at, config_json
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb) RETURNING *`,
+      [
+        s.label, `${s.title} (Copy)`, s.subtitle, s.primary_cta_text, s.primary_cta_url,
+        s.secondary_cta_text, s.secondary_cta_url, s.desktop_image, s.tablet_image, s.mobile_image,
+        s.overlay_type, s.overlay_opacity, s.animation_style, s.duration_ms, (s.sort_order || 0) + 1,
+        true, 'draft', s.publish_at, s.expire_at, JSON.stringify(s.config_json || {}),
+      ]
+    )
+    return res.status(201).json(mapHeroSlideRow(ins.rows[0]))
   } catch (err) {
     return res.status(500).json({ error: err.message })
   }
@@ -373,25 +491,30 @@ app.put('/api/hero-slides/:id', requireStaff(['super_admin', 'admin', 'content_m
     const b = req.body || {}
     const db = getPool()
     await ensureSchema()
+    const cfg = { ...(b.config || {}), description: b.description || b.config?.description || '' }
     const resDb = await db.query(
       `UPDATE hero_slides
        SET label=$1, title=$2, subtitle=$3, primary_cta_text=$4, primary_cta_url=$5,
            secondary_cta_text=$6, secondary_cta_url=$7, desktop_image=$8, tablet_image=$9,
            mobile_image=$10, overlay_type=$11, overlay_opacity=$12, animation_style=$13,
-           duration_ms=$14, sort_order=$15, is_active=$16
-       WHERE id=$17 RETURNING *`,
+           duration_ms=$14, sort_order=$15, is_active=$16, status=$17,
+           publish_at=$18, expire_at=$19, config_json=$20::jsonb
+       WHERE id=$21 RETURNING *`,
       [
         b.label || '', b.title || '', b.subtitle || '',
-        b.primaryCtaText || '', b.primaryCtaUrl || '/shop',
+        b.primaryCtaText ?? '', b.primaryCtaUrl || '/shop',
         b.secondaryCtaText || '', b.secondaryCtaUrl || '/categories',
         b.desktopImage || '', b.tabletImage || '', b.mobileImage || '',
         b.overlayType || 'gradient', Number(b.overlayOpacity ?? 0.45),
         b.animationStyle || 'fade-up', Number(b.durationMs || 5200),
-        Number(b.sortOrder || 0), b.isActive !== false, req.params.id,
+        Number(b.sortOrder || 0), b.isActive !== false,
+        b.status === 'draft' ? 'draft' : 'published',
+        b.publishAt || null, b.expireAt || null,
+        JSON.stringify(cfg), req.params.id,
       ]
     )
     if (!resDb.rows.length) return res.status(404).json({ error: 'Slide not found' })
-    return res.json(resDb.rows[0])
+    return res.json(mapHeroSlideRow(resDb.rows[0]))
   } catch (err) {
     return res.status(500).json({ error: err.message })
   }

@@ -168,10 +168,18 @@
 }
 
 .ss-hero-sub {
-  margin: 0 0 24px;
+  margin: 0 0 12px;
   font-size: clamp(0.95rem, 1.3vw, 1.12rem);
   line-height: 1.55;
-  color: rgba(241, 245, 249, 0.9);
+  color: rgba(241, 245, 249, 0.92);
+  opacity: 0;
+  transform: translateY(20px);
+}
+
+.ss-hero-desc {
+  margin: 0 0 22px;
+  font-size: 0.92rem;
+  line-height: 1.55;
   opacity: 0;
   transform: translateY(20px);
 }
@@ -180,27 +188,139 @@
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+  margin-top: 8px;
   opacity: 0;
   transform: translateY(20px);
 }
 
-.ss-hero-slide.is-active .ss-hero-label {
-  animation: ssHeroFadeUp 0.55s ease-out 0.15s forwards;
+/* Animation Variants */
+.ss-anim-slide-left .ss-hero-label,
+.ss-anim-slide-left .ss-hero-title,
+.ss-anim-slide-left .ss-hero-sub,
+.ss-anim-slide-left .ss-hero-desc,
+.ss-anim-slide-left .ss-hero-ctas {
+  transform: translateX(-28px);
 }
-.ss-hero-slide.is-active .ss-hero-title {
-  animation: ssHeroFadeUp 0.6s ease-out 0.3s forwards;
+.ss-anim-slide-right .ss-hero-label,
+.ss-anim-slide-right .ss-hero-title,
+.ss-anim-slide-right .ss-hero-sub,
+.ss-anim-slide-right .ss-hero-desc,
+.ss-anim-slide-right .ss-hero-ctas {
+  transform: translateX(28px);
 }
-.ss-hero-slide.is-active .ss-hero-sub {
-  animation: ssHeroFadeUp 0.6s ease-out 0.5s forwards;
+.ss-anim-zoom-in .ss-hero-label,
+.ss-anim-zoom-in .ss-hero-title,
+.ss-anim-zoom-in .ss-hero-sub,
+.ss-anim-zoom-in .ss-hero-desc,
+.ss-anim-zoom-in .ss-hero-ctas {
+  transform: scale(0.92);
 }
-.ss-hero-slide.is-active .ss-hero-ctas {
-  animation: ssHeroFadeUp 0.6s ease-out 0.7s forwards;
+.ss-anim-fade-in .ss-hero-label,
+.ss-anim-fade-in .ss-hero-title,
+.ss-anim-fade-in .ss-hero-sub,
+.ss-anim-fade-in .ss-hero-desc,
+.ss-anim-fade-in .ss-hero-ctas {
+  transform: none;
+}
+.ss-anim-none .ss-hero-label,
+.ss-anim-none .ss-hero-title,
+.ss-anim-none .ss-hero-sub,
+.ss-anim-none .ss-hero-desc,
+.ss-anim-none .ss-hero-ctas {
+  opacity: 1 !important;
+  transform: none !important;
 }
 
-@keyframes ssHeroFadeUp {
+.ss-hero-slide.is-active .ss-hero-label {
+  animation: ssHeroReveal 0.55s ease-out 0.12s forwards;
+}
+.ss-hero-slide.is-active .ss-hero-title {
+  animation: ssHeroReveal 0.6s ease-out 0.28s forwards;
+}
+.ss-hero-slide.is-active .ss-hero-sub {
+  animation: ssHeroReveal 0.6s ease-out 0.46s forwards;
+}
+.ss-hero-slide.is-active .ss-hero-desc {
+  animation: ssHeroReveal 0.6s ease-out 0.6s forwards;
+}
+.ss-hero-slide.is-active .ss-hero-ctas {
+  animation: ssHeroReveal 0.6s ease-out 0.72s forwards;
+}
+
+@keyframes ssHeroReveal {
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Progress Bar */
+.ss-hero-progress-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.18);
+  z-index: 5;
+}
+
+.ss-hero-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--ss-theme-secondary, #0bb5a6), var(--ss-theme-accent, #7ba62d));
+  animation-name: ssHeroProgress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.ss-hero-progress-bar.is-paused {
+  animation-play-state: paused;
+}
+
+@keyframes ssHeroProgress {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+
+/* Mobile Below Layout */
+.ss-hero-slide.has-mobile-below .ss-hero-content.is-mobile-below {
+  background: #ffffff;
+  width: 100%;
+  max-width: 100%;
+  padding: 22px 18px 28px;
+}
+.ss-hero-media.is-mobile-below {
+  position: relative;
+  height: 220px;
+  width: 100%;
+}
+.ss-hero.is-mobile-preview .ss-hero-slide.has-mobile-below {
+  flex-direction: column;
+  min-height: auto;
+}
+@media (max-width: 640px) {
+  .ss-hero-slide.has-mobile-below {
+    flex-direction: column;
+    min-height: auto;
+  }
+  .ss-hero-slide.has-mobile-below .ss-hero-media {
+    position: relative;
+    height: 220px;
+    width: 100%;
+  }
+  .ss-hero-slide.has-mobile-below .ss-hero-content {
+    background: #ffffff;
+    width: 100%;
+    max-width: 100%;
+    padding: 22px 18px 34px;
+    color: #0f172a !important;
+  }
+  .ss-hero-slide.has-mobile-below .ss-hero-title {
+    color: #015f63 !important;
+  }
+  .ss-hero-slide.has-mobile-below .ss-hero-sub {
+    color: #475569 !important;
   }
 }
 

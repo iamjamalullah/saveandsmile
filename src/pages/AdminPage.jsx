@@ -5,7 +5,8 @@ import {
   BarChart3, Image as ImageIcon, Layers, Package, ShoppingBag, Tag, Users, FileText, Trash2, Plus, Upload,
 } from 'lucide-react'
 import { DEFAULT_SITE_SETTINGS, useSiteSettings } from '../context/SiteSettingsContext'
-import { useStore } from '../context/StoreContext'
+import { DEFAULT_HERO_CONFIG, useStore } from '../context/StoreContext'
+import HeroSliderManager from '../components/admin/HeroSliderManager'
 import { uploadWebpToBackend } from '../utils/webp'
 import '../styles/admin.css'
 
@@ -38,11 +39,7 @@ export default function AdminPage() {
 
   // Forms
   const [siteForm, setSiteForm] = useState(DEFAULT_SITE_SETTINGS)
-  const [slideForm, setSlideForm] = useState({
-    label: '', title: '', subtitle: '', primaryCtaText: 'Shop Now', primaryCtaUrl: '/shop',
-    secondaryCtaText: '', secondaryCtaUrl: '/categories', desktopImage: '', tabletImage: '', mobileImage: '',
-    durationMs: 5200, sortOrder: 0, isActive: true,
-  })
+  const [heroConfig, setHeroConfig] = useState(DEFAULT_HERO_CONFIG)
   const [catForm, setCatForm] = useState({ name: '', parentId: '', description: '', imageUrl: '', isFeatured: true })
   const [prodForm, setProdForm] = useState({
     name: '', sku: '', brand: 'Save & Smile', price: '', compareAtPrice: '', stock: 10,
@@ -53,7 +50,10 @@ export default function AdminPage() {
   const [couponForm, setCouponForm] = useState({ code: '', discountType: 'percent', discountValue: 10, minOrder: 0 })
   const [uploading, setUploading] = useState(false)
 
-  useEffect(() => { setSiteForm(settings) }, [settings])
+  useEffect(() => {
+    setSiteForm(settings)
+    if (settings.heroConfig) setHeroConfig({ ...DEFAULT_HERO_CONFIG, ...settings.heroConfig })
+  }, [settings])
 
   const notify = (text, isErr = false) => {
     if (isErr) { setErrMsg(text); setMsg('') }
@@ -339,35 +339,17 @@ export default function AdminPage() {
 
         {/* 2. HERO SLIDES */}
         {activeTab === 'hero' && (
-          <div className="ss-admin-grid">
-            <form className="ss-admin-card" onSubmit={handleAddSlide}>
-              <h3><Plus size={17} /> Add Animated Hero Slide</h3>
-              <div className="ss-field"><label>Eyebrow Label</label><input className="ss-input" value={slideForm.label} onChange={(e) => setSlideForm({ ...slideForm, label: e.target.value })} placeholder="NEW COLLECTION" /></div>
-              <div className="ss-field"><label>Main Heading *</label><input className="ss-input" required value={slideForm.title} onChange={(e) => setSlideForm({ ...slideForm, title: e.target.value })} /></div>
-              <div className="ss-field"><label>Subheading</label><input className="ss-input" value={slideForm.subtitle} onChange={(e) => setSlideForm({ ...slideForm, subtitle: e.target.value })} /></div>
-              <div className="ss-field"><label>Primary CTA Text &amp; URL</label><div style={{ display: 'flex', gap: 8 }}><input className="ss-input" value={slideForm.primaryCtaText} onChange={(e) => setSlideForm({ ...slideForm, primaryCtaText: e.target.value })} /><input className="ss-input" value={slideForm.primaryCtaUrl} onChange={(e) => setSlideForm({ ...slideForm, primaryCtaUrl: e.target.value })} /></div></div>
-              <div className="ss-field">
-                <label>Desktop Image (Auto WebP)</label>
-                <input type="file" accept="image/*" disabled={uploading} onChange={(e) => handleWebpUpload(e.target.files[0], 'hero', (url) => setSlideForm((p) => ({ ...p, desktopImage: url })))} />
-                {slideForm.desktopImage && <img src={slideForm.desktopImage} alt="" style={{ height: 60, marginTop: 6, borderRadius: 8 }} />}
-              </div>
-              <div className="ss-field">
-                <label>Mobile Image (Optional WebP)</label>
-                <input type="file" accept="image/*" disabled={uploading} onChange={(e) => handleWebpUpload(e.target.files[0], 'hero', (url) => setSlideForm((p) => ({ ...p, mobileImage: url })))} />
-              </div>
-              <button type="submit" className="ss-btn-primary" disabled={uploading}>Publish Hero Slide</button>
-            </form>
-
-            <div className="ss-admin-card">
-              <h3>Active Hero Slides ({slides.length})</h3>
-              {slides.map((s) => (
-                <div key={s.id} className="ss-toggle-row">
-                  <div><b>{s.title}</b><div style={{ fontSize: 12, color: '#64748b' }}>{s.label}</div></div>
-                  <button type="button" className="ss-btn-outline" style={{ color: '#dc2626' }} onClick={() => handleDeleteSlide(s.id)}><Trash2 size={14} /></button>
-                </div>
-              ))}
-            </div>
-          </div>
+          <HeroSliderManager
+            slides={slides}
+            heroConfig={heroConfig}
+            setHeroConfig={setHeroConfig}
+            token={token}
+            authFetch={authFetch}
+            onReload={async () => {
+              await Promise.all([loadAllAdminData(), refreshStorefront(), refreshSettings()])
+            }}
+            notify={notify}
+          />
         )}
 
         {/* 3. CATEGORIES */}

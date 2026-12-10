@@ -10,6 +10,17 @@ export const DEFAULT_NAV_LINKS = [
   { label: 'Contact Us', to: '/contact', enabled: true },
 ]
 
+export const DEFAULT_HERO_CONFIG = {
+  enabled: true,
+  autoplay: true,
+  autoplayDuration: 5200,
+  transitionEffect: 'slide',
+  transitionSpeed: 650,
+  showArrows: true,
+  showDots: true,
+  showProgressBar: true,
+}
+
 export const DEFAULT_SITE_SETTINGS = {
   brandName: 'SAVE & SMILE',
   brandTagline: 'Shop • Save • Smile',
@@ -27,6 +38,7 @@ export const DEFAULT_SITE_SETTINGS = {
   showAccount: true,
   showCart: true,
   navLinks: DEFAULT_NAV_LINKS,
+  heroConfig: DEFAULT_HERO_CONFIG,
   footer: {
     aboutText: 'Save & Smile is your trusted destination for smart gadgets, home organizers, lifestyle essentials, and wholesale deals across Pakistan.',
     address: 'Lahore, Pakistan — Nationwide Cash on Delivery',
@@ -93,9 +105,11 @@ export async function ensureSchema() {
         show_cart BOOLEAN NOT NULL DEFAULT true,
         header_nav_json JSONB NOT NULL DEFAULT '[]'::jsonb,
         footer_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        hero_config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
       ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS footer_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+      ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS hero_config_json JSONB NOT NULL DEFAULT '{}'::jsonb;
     `)
 
     await db.query(`
@@ -117,6 +131,10 @@ export async function ensureSchema() {
         duration_ms INTEGER DEFAULT 5200,
         sort_order INTEGER DEFAULT 0,
         is_active BOOLEAN NOT NULL DEFAULT true,
+        status VARCHAR(20) NOT NULL DEFAULT 'published',
+        publish_at TIMESTAMP DEFAULT NULL,
+        expire_at TIMESTAMP DEFAULT NULL,
+        config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
       ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS label VARCHAR(120) DEFAULT '';
@@ -135,6 +153,10 @@ export async function ensureSchema() {
       ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS duration_ms INTEGER DEFAULT 5200;
       ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0;
       ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'published';
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS publish_at TIMESTAMP DEFAULT NULL;
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS expire_at TIMESTAMP DEFAULT NULL;
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS config_json JSONB NOT NULL DEFAULT '{}'::jsonb;
     `)
 
     await db.query(`

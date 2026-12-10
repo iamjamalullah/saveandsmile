@@ -1,10 +1,13 @@
 import crypto from 'node:crypto'
 
-const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'product-media'
+const BUCKET = (process.env.SUPABASE_STORAGE_BUCKET || 'product-media').trim().split(/\s+/)[0]
 
 function getSupabaseConfig() {
-  const url = (process.env.SUPABASE_URL || '').replace(/\/$/, '')
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || ''
+  // Sanitize env vars to strip accidental trailing newlines or pasted notes
+  const rawUrl = process.env.SUPABASE_URL || ''
+  const rawKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || ''
+  const url = rawUrl.trim().split(/\s+/)[0].replace(/\/$/, '')
+  const key = rawKey.trim().split(/\s+/)[0]
   return { url, key }
 }
 
@@ -24,6 +27,10 @@ export async function uploadWebpToSupabase(dataUrl, folder = 'general') {
   }
 
   const buffer = Buffer.from(match[2], 'base64')
+  if (buffer.length > 4 * 1024 * 1024) {
+    throw new Error('Image exceeds 4MB limit after WebP compression. Please use a smaller image.')
+  }
+
   const safeFolder = String(folder || 'general').replace(/[^a-z0-9_-]/gi, '').toLowerCase() || 'general'
   const fileName = `${safeFolder}/${Date.now()}_${crypto.randomBytes(5).toString('hex')}.webp`
 
@@ -35,6 +42,7 @@ export async function uploadWebpToSupabase(dataUrl, folder = 'general') {
       Authorization: `Bearer ${key}`,
       'Content-Type': 'image/webp',
       'x-upsert': 'true',
+      'Cache-Control': 'public, max-age=31536000, immutable',
     },
     body: buffer,
   })

@@ -881,8 +881,14 @@
     min-height: 360px;
   }
   .ss-hero-content {
-    padding: 34px 24px;
+    padding: 36px 50px 44px;
   }
+  .ss-hero-arrow {
+    width: 32px;
+    height: 32px;
+  }
+  .ss-hero-arrow.prev { left: 8px; }
+  .ss-hero-arrow.next { right: 8px; }
   .ss-prod-grid {
     grid-template-columns: repeat(2, 1fr);
     gap: 12px;

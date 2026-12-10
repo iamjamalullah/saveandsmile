@@ -2,7 +2,7 @@ import express from 'express'
 import cors from 'cors'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import { DEFAULT_HERO_CONFIG, DEFAULT_NAV_LINKS, DEFAULT_SITE_SETTINGS, ensureSchema, getPool } from '../server/db.js'
+import { DEFAULT_CATEGORY_SLIDER_CONFIG, DEFAULT_HERO_CONFIG, DEFAULT_NAV_LINKS, DEFAULT_SITE_SETTINGS, ensureSchema, getPool } from '../server/db.js'
 import { deleteFromSupabase, uploadWebpToSupabase } from '../server/storage.js'
 
 const app = express()
@@ -53,7 +53,28 @@ function mapSettingsRow(row) {
     heroConfig: row.hero_config_json && Object.keys(row.hero_config_json).length > 0
       ? { ...DEFAULT_HERO_CONFIG, ...row.hero_config_json }
       : DEFAULT_HERO_CONFIG,
+    categorySliderConfig: row.category_slider_json && Object.keys(row.category_slider_json).length > 0
+      ? { ...DEFAULT_CATEGORY_SLIDER_CONFIG, ...row.category_slider_json }
+      : DEFAULT_CATEGORY_SLIDER_CONFIG,
     updatedAt: row.updated_at,
+  }
+}
+
+export function mapCategoryRow(c) {
+  return {
+    id: c.id,
+    name: c.name,
+    slug: c.slug,
+    parentId: c.parent_id,
+    description: c.description || '',
+    imageUrl: c.image_url || '',
+    bannerUrl: c.banner_url || '',
+    customUrl: c.custom_url || '',
+    imagePosition: c.image_position || 'center center',
+    status: c.status || 'published',
+    isFeatured: Boolean(c.is_featured),
+    sortOrder: Number(c.sort_order ?? 0),
+    isActive: c.is_active !== false,
   }
 }
 
@@ -203,8 +224,13 @@ app.get('/api/storefront', async (req, res) => {
           AND (expire_at IS NULL OR expire_at > NOW())
         ORDER BY sort_order ASC, id ASC
       `),
-      db.query('SELECT hero_config_json FROM site_settings WHERE id = 1'),
-      db.query('SELECT * FROM categories WHERE is_active = true ORDER BY sort_order ASC, id ASC'),
+      db.query('SELECT hero_config_json, category_slider_json FROM site_settings WHERE id = 1'),
+      db.query(`
+        SELECT * FROM categories
+        WHERE is_active = true
+          AND (status IS NULL OR status = 'published')
+        ORDER BY sort_order ASC, id ASC
+      `),
       db.query(`
         SELECT p.*,
                COALESCE(ARRAY_AGG(DISTINCT pc.category_id) FILTER (WHERE pc.category_id IS NOT NULL), '{}') AS category_ids,
@@ -224,21 +250,16 @@ app.get('/api/storefront', async (req, res) => {
       ? { ...DEFAULT_HERO_CONFIG, ...heroConfigRow }
       : DEFAULT_HERO_CONFIG
 
+    const catCfgRow = settingsRes.rows[0]?.category_slider_json
+    const categorySliderConfig = (catCfgRow && Object.keys(catCfgRow).length > 0)
+      ? { ...DEFAULT_CATEGORY_SLIDER_CONFIG, ...catCfgRow }
+      : DEFAULT_CATEGORY_SLIDER_CONFIG
+
     return res.json({
       heroSlides: slidesRes.rows.map(mapHeroSlideRow),
       heroConfig,
-      categories: catsRes.rows.map((c) => ({
-        id: c.id,
-        name: c.name,
-        slug: c.slug,
-        parentId: c.parent_id,
-        description: c.description,
-        imageUrl: c.image_url,
-        bannerUrl: c.banner_url,
-        isFeatured: c.is_featured,
-        sortOrder: c.sort_order,
-        isActive: c.is_active,
-      })),
+      categorySliderConfig,
+      categories: catsRes.rows.map(mapCategoryRow),
       products: prodsRes.rows.map(mapProductRow),
       reviews: reviewsRes.rows.map((r) => ({
         id: r.id,
@@ -326,6 +347,21 @@ app.put('/api/hero-config', requireStaff(['super_admin', 'admin', 'content_manag
       [JSON.stringify(merged)]
     )
     return res.json(result.rows[0]?.hero_config_json || merged)
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.put('/api/category-slider-config', requireStaff(['super_admin', 'admin', 'content_manager', 'product_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const merged = { ...DEFAULT_CATEGORY_SLIDER_CONFIG, ...(req.body || {}) }
+    const result = await db.query(
+      `UPDATE site_settings SET category_slider_json = $1::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = 1 RETURNING category_slider_json`,
+      [JSON.stringify(merged)]
+    )
+    return res.json(result.rows[0]?.category_slider_json || merged)
   } catch (err) {
     return res.status(500).json({ error: err.message })
   }
@@ -537,22 +573,27 @@ app.delete('/api/hero-slides/:id', requireStaff(['super_admin', 'admin', 'conten
 
 // ── Categories CRUD ──────────────────────────────────────────────────────────
 app.get('/api/categories', async (req, res) => {
+  setNoStore(res)
   try {
     const db = getPool()
     await ensureSchema()
     const result = await db.query('SELECT * FROM categories ORDER BY sort_order ASC, id ASC')
-    return res.json(result.rows.map((c) => ({
-      id: c.id,
-      name: c.name,
-      slug: c.slug,
-      parentId: c.parent_id,
-      description: c.description,
-      imageUrl: c.image_url,
-      bannerUrl: c.banner_url,
-      isFeatured: c.is_featured,
-      sortOrder: c.sort_order,
-      isActive: c.is_active,
-    })))
+    return res.json(result.rows.map(mapCategoryRow))
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.put('/api/categories/reorder', requireStaff(['super_admin', 'admin', 'product_manager', 'content_manager']), async (req, res) => {
+  try {
+    const ids = Array.isArray(req.body?.orderedIds) ? req.body.orderedIds : []
+    const db = getPool()
+    await ensureSchema()
+    for (let i = 0; i < ids.length; i++) {
+      await db.query('UPDATE categories SET sort_order = $1 WHERE id = $2', [i, ids[i]])
+    }
+    const result = await db.query('SELECT * FROM categories ORDER BY sort_order ASC, id ASC')
+    return res.json(result.rows.map(mapCategoryRow))
   } catch (err) {
     return res.status(500).json({ error: err.message })
   }
@@ -564,17 +605,42 @@ app.post('/api/categories', requireStaff(['super_admin', 'admin', 'product_manag
     if (!b.name?.trim()) return res.status(400).json({ error: 'Category name is required.' })
     const db = getPool()
     await ensureSchema()
-    const slug = b.slug ? slugify(b.slug) : slugify(b.name)
+    const baseSlug = b.slug ? slugify(b.slug) : slugify(b.name)
+    const dupCheck = await db.query('SELECT id FROM categories WHERE slug = $1 LIMIT 1', [baseSlug])
+    const slug = dupCheck.rows.length ? `${baseSlug}-${Date.now().toString().slice(-4)}` : baseSlug
     const resDb = await db.query(
-      `INSERT INTO categories (name, slug, parent_id, description, image_url, banner_url, is_featured, sort_order, is_active)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      `INSERT INTO categories (name, slug, parent_id, description, image_url, banner_url, custom_url, image_position, status, is_featured, sort_order, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
       [
         b.name.trim(), slug, b.parentId || null, b.description || '',
-        b.imageUrl || '', b.bannerUrl || '', Boolean(b.isFeatured),
-        Number(b.sortOrder || 0), b.isActive !== false,
+        b.imageUrl || '', b.bannerUrl || '', b.customUrl || '', b.imagePosition || 'center center',
+        b.status === 'draft' ? 'draft' : 'published',
+        Boolean(b.isFeatured), Number(b.sortOrder || 0), b.isActive !== false,
       ]
     )
-    return res.status(201).json(resDb.rows[0])
+    return res.status(201).json(mapCategoryRow(resDb.rows[0]))
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/categories/:id/duplicate', requireStaff(['super_admin', 'admin', 'product_manager', 'content_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const existing = await db.query('SELECT * FROM categories WHERE id = $1', [req.params.id])
+    if (!existing.rows.length) return res.status(404).json({ error: 'Category not found' })
+    const c = existing.rows[0]
+    const newSlug = `${c.slug}-copy-${Date.now().toString().slice(-4)}`
+    const ins = await db.query(
+      `INSERT INTO categories (name, slug, parent_id, description, image_url, banner_url, custom_url, image_position, status, is_featured, sort_order, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'draft',$9,$10,true) RETURNING *`,
+      [
+        `${c.name} (Copy)`, newSlug, c.parent_id, c.description, c.image_url, c.banner_url,
+        c.custom_url, c.image_position || 'center center', c.is_featured, (c.sort_order || 0) + 1,
+      ]
+    )
+    return res.status(201).json(mapCategoryRow(ins.rows[0]))
   } catch (err) {
     return res.status(500).json({ error: err.message })
   }
@@ -589,16 +655,17 @@ app.put('/api/categories/:id', requireStaff(['super_admin', 'admin', 'product_ma
     const resDb = await db.query(
       `UPDATE categories
        SET name=$1, slug=$2, parent_id=$3, description=$4, image_url=$5, banner_url=$6,
-           is_featured=$7, sort_order=$8, is_active=$9
-       WHERE id=$10 RETURNING *`,
+           custom_url=$7, image_position=$8, status=$9, is_featured=$10, sort_order=$11, is_active=$12
+       WHERE id=$13 RETURNING *`,
       [
         b.name.trim(), slug, b.parentId || null, b.description || '',
-        b.imageUrl || '', b.bannerUrl || '', Boolean(b.isFeatured),
-        Number(b.sortOrder || 0), b.isActive !== false, req.params.id,
+        b.imageUrl || '', b.bannerUrl || '', b.customUrl || '', b.imagePosition || 'center center',
+        b.status === 'draft' ? 'draft' : 'published',
+        Boolean(b.isFeatured), Number(b.sortOrder || 0), b.isActive !== false, req.params.id,
       ]
     )
     if (!resDb.rows.length) return res.status(404).json({ error: 'Category not found' })
-    return res.json(resDb.rows[0])
+    return res.json(mapCategoryRow(resDb.rows[0]))
   } catch (err) {
     return res.status(500).json({ error: err.message })
   }

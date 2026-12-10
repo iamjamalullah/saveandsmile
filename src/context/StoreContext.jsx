@@ -17,9 +17,28 @@ export const DEFAULT_HERO_CONFIG = {
   showProgressBar: true,
 }
 
+export const DEFAULT_CATEGORY_SLIDER_CONFIG = {
+  enabled: true,
+  showNames: true,
+  autoplay: true,
+  showArrows: true,
+  pauseOnHover: true,
+  enableLinks: true,
+  desktopSize: 138,
+  mobileSize: 96,
+  borderColor: '#0bb5a6',
+  borderWidth: 2,
+  gap: 24,
+  autoplaySpeed: 42,
+  bgColor: '#ffffff',
+  fontSize: 14,
+  visibleCount: 7,
+}
+
 export function StoreProvider({ children }) {
   const [heroSlides, setHeroSlides] = useState([])
   const [heroConfig, setHeroConfig] = useState(DEFAULT_HERO_CONFIG)
+  const [categorySliderConfig, setCategorySliderConfig] = useState(DEFAULT_CATEGORY_SLIDER_CONFIG)
   const [categories, setCategories] = useState([])
   const [products, setProducts] = useState([])
   const [reviews, setReviews] = useState([])
@@ -51,6 +70,7 @@ export function StoreProvider({ children }) {
       const data = await res.json()
       setHeroSlides(data.heroSlides || [])
       if (data.heroConfig) setHeroConfig({ ...DEFAULT_HERO_CONFIG, ...data.heroConfig })
+      if (data.categorySliderConfig) setCategorySliderConfig({ ...DEFAULT_CATEGORY_SLIDER_CONFIG, ...data.categorySliderConfig })
       setCategories(data.categories || [])
       setProducts(data.products || [])
       setReviews(data.reviews || [])
@@ -147,6 +167,7 @@ export function StoreProvider({ children }) {
       value={{
         heroSlides,
         heroConfig,
+        categorySliderConfig,
         categories,
         products,
         reviews,

@@ -540,6 +540,129 @@
   color: #0f172a;
 }
 
+/* ── Circular Auto-Sliding Category Strip ─────────────────────────────────── */
+.ss-circ-slider-shell {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ss-circ-viewport {
+  width: 100%;
+  overflow: hidden;
+  padding: 10px 4px 12px;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.ss-circ-viewport:active {
+  cursor: grabbing;
+}
+
+.ss-circ-track {
+  display: flex;
+  align-items: flex-start;
+  width: max-content;
+  will-change: transform;
+}
+
+.ss-circ-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  flex-shrink: 0;
+  text-decoration: none;
+  color: #0f172a;
+  transition: transform 0.25s ease;
+}
+
+.ss-circ-item:hover {
+  transform: translateY(-4px);
+}
+
+.ss-circ-avatar {
+  border-radius: 50%;
+  overflow: hidden;
+  background: #f8fafc;
+  padding: 3px;
+  box-shadow: 0 8px 20px -8px rgba(1, 95, 99, 0.22);
+  transition: box-shadow 0.25s ease, transform 0.25s ease;
+  flex-shrink: 0;
+}
+
+.ss-circ-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.35s ease;
+}
+
+.ss-circ-item:hover .ss-circ-avatar {
+  box-shadow: 0 14px 28px -8px rgba(11, 181, 166, 0.42);
+}
+
+.ss-circ-item:hover .ss-circ-avatar img {
+  transform: scale(1.08);
+}
+
+.ss-circ-name {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  transition: color 0.2s ease;
+}
+
+.ss-circ-item:hover .ss-circ-name {
+  color: var(--ss-theme-primary, #015f63);
+}
+
+.ss-circ-arrow {
+  position: absolute;
+  top: 42%;
+  transform: translateY(-50%);
+  z-index: 4;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(1, 95, 99, 0.16);
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--ss-theme-primary, #015f63);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(1, 70, 74, 0.16);
+  transition: all 0.2s ease;
+}
+
+.ss-circ-arrow:hover {
+  background: var(--ss-theme-primary, #015f63);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.ss-circ-arrow.prev { left: -6px; }
+.ss-circ-arrow.next { right: -6px; }
+
+@media (max-width: 640px) {
+  .ss-circ-arrow {
+    width: 30px;
+    height: 30px;
+  }
+  .ss-circ-arrow.prev { left: 0; }
+  .ss-circ-arrow.next { right: 0; }
+}
+
 /* ── Product Grid & Advanced Product Card ─────────────────────────────────── */
 .ss-prod-grid {
   display: grid;

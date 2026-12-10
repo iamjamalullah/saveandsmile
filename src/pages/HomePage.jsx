@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { useStore } from '../context/StoreContext'
 import HeroSlider from '../components/HeroSlider'
+import CategorySlider from '../components/CategorySlider'
 import ProductCard from '../components/ProductCard'
 
 function ProductSection({ eyebrow, title, subtitle, products = [], viewAllTo = '/shop', alt = false }) {
@@ -45,7 +46,7 @@ function ProductSection({ eyebrow, title, subtitle, products = [], viewAllTo = '
 }
 
 export default function HomePage() {
-  const { heroSlides, heroConfig, categories, products, reviews, loading } = useStore()
+  const { heroSlides, heroConfig, categorySliderConfig, categories, products, reviews, loading } = useStore()
   const [countdown, setCountdown] = useState({ h: '08', m: '45', s: '30' })
 
   useEffect(() => {
@@ -106,42 +107,8 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 3. Shop By Categories */}
-      <section className="ss-section">
-        <div className="ss-container">
-          <div className="ss-section-head">
-            <div>
-              <div className="ss-section-eyebrow">
-                <Layers size={14} /> Browse Collections
-              </div>
-              <h2 className="ss-section-title">Shop by Categories</h2>
-              <p className="ss-section-sub">Explore smart electronics, home organizers, and everyday lifestyle essentials.</p>
-            </div>
-            <Link to="/categories" className="ss-view-all-btn">
-              <span>All Categories</span>
-              <ArrowRight size={15} />
-            </Link>
-          </div>
-
-          {categories.length > 0 ? (
-            <div className="ss-cat-grid">
-              {categories.map((cat) => (
-                <Link key={cat.id} to={`/category/${cat.slug}`} className="ss-cat-card">
-                  <div className="ss-cat-img-wrap">
-                    <img src={cat.imageUrl || '/images/logo.png'} alt={cat.name} loading="lazy" />
-                  </div>
-                  <div className="ss-cat-name">{cat.name}</div>
-                </Link>
-              ))}
-            </div>
-          ) : (
-            <div className="ss-stage-card" style={{ padding: '36px 20px' }}>
-              <h2>{loading ? 'Loading Categories...' : 'No Categories Added Yet'}</h2>
-              <p>Add product categories in the Admin Panel (`/admina`) and they will appear here automatically.</p>
-            </div>
-          )}
-        </div>
-      </section>
+      {/* 3. Circular Auto-Sliding Categories */}
+      <CategorySlider categories={categories} config={categorySliderConfig} loading={loading} />
 
       {/* 4. Flash Sale / Limited-Time Deals */}
       {flashProducts.length > 0 && (

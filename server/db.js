@@ -21,6 +21,24 @@ export const DEFAULT_HERO_CONFIG = {
   showProgressBar: true,
 }
 
+export const DEFAULT_CATEGORY_SLIDER_CONFIG = {
+  enabled: true,
+  showNames: true,
+  autoplay: true,
+  showArrows: true,
+  pauseOnHover: true,
+  enableLinks: true,
+  desktopSize: 138,
+  mobileSize: 96,
+  borderColor: '#0bb5a6',
+  borderWidth: 2,
+  gap: 24,
+  autoplaySpeed: 42,
+  bgColor: '#ffffff',
+  fontSize: 14,
+  visibleCount: 7,
+}
+
 export const DEFAULT_SITE_SETTINGS = {
   brandName: 'SAVE & SMILE',
   brandTagline: 'Shop • Save • Smile',
@@ -39,6 +57,7 @@ export const DEFAULT_SITE_SETTINGS = {
   showCart: true,
   navLinks: DEFAULT_NAV_LINKS,
   heroConfig: DEFAULT_HERO_CONFIG,
+  categorySliderConfig: DEFAULT_CATEGORY_SLIDER_CONFIG,
   footer: {
     aboutText: 'Save & Smile is your trusted destination for smart gadgets, home organizers, lifestyle essentials, and wholesale deals across Pakistan.',
     address: 'Lahore, Pakistan — Nationwide Cash on Delivery',
@@ -106,10 +125,12 @@ export async function ensureSchema() {
         header_nav_json JSONB NOT NULL DEFAULT '[]'::jsonb,
         footer_json JSONB NOT NULL DEFAULT '{}'::jsonb,
         hero_config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        category_slider_json JSONB NOT NULL DEFAULT '{}'::jsonb,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
       ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS footer_json JSONB NOT NULL DEFAULT '{}'::jsonb;
       ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS hero_config_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+      ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS category_slider_json JSONB NOT NULL DEFAULT '{}'::jsonb;
     `)
 
     await db.query(`
@@ -171,6 +192,9 @@ export async function ensureSchema() {
         is_featured BOOLEAN NOT NULL DEFAULT false,
         sort_order INTEGER DEFAULT 0,
         is_active BOOLEAN NOT NULL DEFAULT true,
+        custom_url VARCHAR(500) DEFAULT '',
+        image_position VARCHAR(40) DEFAULT 'center center',
+        status VARCHAR(20) NOT NULL DEFAULT 'published',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
       ALTER TABLE categories ADD COLUMN IF NOT EXISTS parent_id INTEGER;
@@ -180,6 +204,9 @@ export async function ensureSchema() {
       ALTER TABLE categories ADD COLUMN IF NOT EXISTS is_featured BOOLEAN NOT NULL DEFAULT false;
       ALTER TABLE categories ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0;
       ALTER TABLE categories ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE categories ADD COLUMN IF NOT EXISTS custom_url VARCHAR(500) DEFAULT '';
+      ALTER TABLE categories ADD COLUMN IF NOT EXISTS image_position VARCHAR(40) DEFAULT 'center center';
+      ALTER TABLE categories ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'published';
     `)
 
     await db.query(`

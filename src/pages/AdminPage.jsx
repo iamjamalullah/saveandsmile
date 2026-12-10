@@ -5,8 +5,9 @@ import {
   BarChart3, Image as ImageIcon, Layers, Package, ShoppingBag, Tag, Users, FileText, Trash2, Plus, Upload,
 } from 'lucide-react'
 import { DEFAULT_SITE_SETTINGS, useSiteSettings } from '../context/SiteSettingsContext'
-import { DEFAULT_HERO_CONFIG, useStore } from '../context/StoreContext'
+import { DEFAULT_CATEGORY_SLIDER_CONFIG, DEFAULT_HERO_CONFIG, useStore } from '../context/StoreContext'
 import HeroSliderManager from '../components/admin/HeroSliderManager'
+import CategorySliderManager from '../components/admin/CategorySliderManager'
 import { uploadWebpToBackend } from '../utils/webp'
 import '../styles/admin.css'
 
@@ -40,7 +41,7 @@ export default function AdminPage() {
   // Forms
   const [siteForm, setSiteForm] = useState(DEFAULT_SITE_SETTINGS)
   const [heroConfig, setHeroConfig] = useState(DEFAULT_HERO_CONFIG)
-  const [catForm, setCatForm] = useState({ name: '', parentId: '', description: '', imageUrl: '', isFeatured: true })
+  const [categoryConfig, setCategoryConfig] = useState(DEFAULT_CATEGORY_SLIDER_CONFIG)
   const [prodForm, setProdForm] = useState({
     name: '', sku: '', brand: 'Save & Smile', price: '', compareAtPrice: '', stock: 10,
     shortDescription: '', description: '', images: [], categoryIds: [], variantsText: '',
@@ -53,6 +54,7 @@ export default function AdminPage() {
   useEffect(() => {
     setSiteForm(settings)
     if (settings.heroConfig) setHeroConfig({ ...DEFAULT_HERO_CONFIG, ...settings.heroConfig })
+    if (settings.categorySliderConfig) setCategoryConfig({ ...DEFAULT_CATEGORY_SLIDER_CONFIG, ...settings.categorySliderConfig })
   }, [settings])
 
   const notify = (text, isErr = false) => {
@@ -352,40 +354,19 @@ export default function AdminPage() {
           />
         )}
 
-        {/* 3. CATEGORIES */}
+        {/* 3. CATEGORY SLIDER MANAGEMENT */}
         {activeTab === 'categories' && (
-          <div className="ss-admin-grid">
-            <form className="ss-admin-card" onSubmit={handleAddCategory}>
-              <h3><Plus size={17} /> Add Category</h3>
-              <div className="ss-field"><label>Category Name *</label><input className="ss-input" required value={catForm.name} onChange={(e) => setCatForm({ ...catForm, name: e.target.value })} /></div>
-              <div className="ss-field">
-                <label>Parent Category (Optional)</label>
-                <select className="ss-input" value={catForm.parentId} onChange={(e) => setCatForm({ ...catForm, parentId: e.target.value })}>
-                  <option value="">None (Main Category)</option>
-                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </div>
-              <div className="ss-field"><label>Description</label><input className="ss-input" value={catForm.description} onChange={(e) => setCatForm({ ...catForm, description: e.target.value })} /></div>
-              <div className="ss-field">
-                <label>Category Image (Auto WebP)</label>
-                <input type="file" accept="image/*" disabled={uploading} onChange={(e) => handleWebpUpload(e.target.files[0], 'categories', (url) => setCatForm((p) => ({ ...p, imageUrl: url })))} />
-              </div>
-              <button type="submit" className="ss-btn-primary" disabled={uploading}>Save Category</button>
-            </form>
-
-            <div className="ss-admin-card">
-              <h3>All Categories ({categories.length})</h3>
-              {categories.map((c) => (
-                <div key={c.id} className="ss-toggle-row">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    {c.imageUrl && <img src={c.imageUrl} alt="" style={{ width: 34, height: 34, borderRadius: 8, objectFit: 'cover' }} />}
-                    <span><b>{c.name}</b> <small style={{ color: '#64748b' }}>/{c.slug}</small></span>
-                  </div>
-                  <button type="button" className="ss-btn-outline" style={{ color: '#dc2626' }} onClick={() => handleDeleteCategory(c.id)}><Trash2 size={14} /></button>
-                </div>
-              ))}
-            </div>
-          </div>
+          <CategorySliderManager
+            categories={categories}
+            categoryConfig={categoryConfig}
+            setCategoryConfig={setCategoryConfig}
+            token={token}
+            authFetch={authFetch}
+            onReload={async () => {
+              await Promise.all([loadAllAdminData(), refreshStorefront(), refreshSettings()])
+            }}
+            notify={notify}
+          />
         )}
 
         {/* 4. PRODUCTS */}

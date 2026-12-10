@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /admina
+Disallow: /api/
+
+Sitemap: https://saveandsmile.vercel.app/sitemap.xml

@@ -2,168 +2,22 @@ import express from 'express'
 import cors from 'cors'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import { Pool } from 'pg'
+import { DEFAULT_NAV_LINKS, DEFAULT_SITE_SETTINGS, ensureSchema, getPool } from '../server/db.js'
+import { deleteFromSupabase, uploadWebpToSupabase } from '../server/storage.js'
 
 const app = express()
 app.use(cors())
-app.use(express.json({ limit: '2mb' }))
+app.use(express.json({ limit: '10mb' }))
 
 const JWT_SECRET = process.env.JWT_SECRET || 'saveandsmile-dev-jwt-secret-change-in-prod'
-const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Save&smile321'
+const STAFF_ROLES = ['super_admin', 'admin', 'order_manager', 'product_manager', 'inventory_manager', 'content_manager', 'support']
 
-const DEFAULT_NAV_LINKS = [
-  { label: 'Home', to: '/', enabled: true },
-  { label: 'All Products', to: '/shop', enabled: true },
-  { label: 'Product Categories', to: '/categories', hasDropdown: true, enabled: true },
-  { label: 'Wholesale & Bulk Buying', to: '/wholesale', enabled: true },
-  { label: 'Reviews', to: '/reviews', enabled: true },
-  { label: 'Contact Us', to: '/contact', enabled: true },
-]
-
-const DEFAULT_SITE_SETTINGS = {
-  brandName: 'SAVE & SMILE',
-  brandTagline: 'Shop • Save • Smile',
-  logoUrl: '/images/logo.png',
-  announcementEnabled: true,
-  announcementText: 'Join Our Community Group Today — Send Your Name, City & Area to',
-  announcementPhone: '0321-8273588',
-  announcementLink: 'https://wa.me/923218273588',
-  themePrimary: '#015f63',
-  themeSecondary: '#0bb5a6',
-  themeAccent: '#7ba62d',
-  showSearch: true,
-  showPhone: true,
-  showWishlist: true,
-  showAccount: true,
-  showCart: true,
-  navLinks: DEFAULT_NAV_LINKS,
-}
-
-let pool = null
-function getPool() {
-  if (!pool && process.env.DATABASE_URL) {
-    pool = new Pool({
-      connectionString: process.env.DATABASE_URL,
-      ssl: { rejectUnauthorized: false },
-      max: 5,
-    })
-  }
-  return pool
-}
-
-let schemaReadyPromise = null
-async function ensureSchema() {
-  const db = getPool()
-  if (!db) return false
-  if (schemaReadyPromise) return schemaReadyPromise
-
-  schemaReadyPromise = (async () => {
-    await db.query(`
-      CREATE TABLE IF NOT EXISTS staff_accounts (
-        id SERIAL PRIMARY KEY,
-        name VARCHAR(120) NOT NULL,
-        username VARCHAR(80) UNIQUE NOT NULL,
-        email VARCHAR(160) UNIQUE NOT NULL,
-        password_hash VARCHAR(255) NOT NULL,
-        role VARCHAR(40) NOT NULL DEFAULT 'admin',
-        is_active BOOLEAN NOT NULL DEFAULT true,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-    `)
-
-    await db.query(`
-      CREATE TABLE IF NOT EXISTS site_settings (
-        id INTEGER PRIMARY KEY DEFAULT 1,
-        brand_name VARCHAR(120) NOT NULL DEFAULT 'SAVE & SMILE',
-        brand_tagline VARCHAR(180) NOT NULL DEFAULT 'Shop • Save • Smile',
-        logo_url VARCHAR(500) NOT NULL DEFAULT '/images/logo.png',
-        announcement_enabled BOOLEAN NOT NULL DEFAULT true,
-        announcement_text TEXT NOT NULL DEFAULT 'Join Our Community Group Today — Send Your Name, City & Area to',
-        announcement_phone VARCHAR(60) NOT NULL DEFAULT '0321-8273588',
-        announcement_link VARCHAR(500) NOT NULL DEFAULT 'https://wa.me/923218273588',
-        theme_primary VARCHAR(20) NOT NULL DEFAULT '#015f63',
-        theme_secondary VARCHAR(20) NOT NULL DEFAULT '#0bb5a6',
-        theme_accent VARCHAR(20) NOT NULL DEFAULT '#7ba62d',
-        show_search BOOLEAN NOT NULL DEFAULT true,
-        show_phone BOOLEAN NOT NULL DEFAULT true,
-        show_wishlist BOOLEAN NOT NULL DEFAULT true,
-        show_account BOOLEAN NOT NULL DEFAULT true,
-        show_cart BOOLEAN NOT NULL DEFAULT true,
-        header_nav_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-    `)
-
-    await db.query(`ALTER TABLE staff_accounts ADD COLUMN IF NOT EXISTS username VARCHAR(80);`)
-    await db.query(`ALTER TABLE staff_accounts ADD COLUMN IF NOT EXISTS password_initialized BOOLEAN NOT NULL DEFAULT false;`)
-
-    // Ensure default admin exists and has initial password set once
-    const staffCheck = await db.query(
-      `SELECT id, username, password_initialized FROM staff_accounts WHERE LOWER(username) = 'admin' OR LOWER(email) = 'admin@saveandsmile.pk' OR role = 'admin' LIMIT 1`
-    )
-    if (staffCheck.rows.length === 0) {
-      const hash = await bcrypt.hash('Save&smile321', 10)
-      await db.query(
-        `INSERT INTO staff_accounts (name, username, email, password_hash, role, is_active, password_initialized)
-         VALUES ($1, $2, $3, $4, 'admin', true, true)`,
-        ['Store Administrator', 'admin', 'admin@saveandsmile.pk', hash]
-      )
-    } else if (!staffCheck.rows[0].username || !staffCheck.rows[0].password_initialized) {
-      const hash = await bcrypt.hash('Save&smile321', 10)
-      await db.query(
-        `UPDATE staff_accounts
-         SET username = 'admin',
-             password_hash = $1,
-             is_active = true,
-             password_initialized = true,
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = $2`,
-        [hash, staffCheck.rows[0].id]
-      )
-    }
-
-    // Seed default site_settings row id=1 if missing
-    const settingsCheck = await db.query('SELECT id FROM site_settings WHERE id = 1')
-    if (settingsCheck.rows.length === 0) {
-      await db.query(
-        `INSERT INTO site_settings (
-          id, brand_name, brand_tagline, logo_url,
-          announcement_enabled, announcement_text, announcement_phone, announcement_link,
-          theme_primary, theme_secondary, theme_accent,
-          show_search, show_phone, show_wishlist, show_account, show_cart,
-          header_nav_json
-        ) VALUES (
-          1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb
-        ) ON CONFLICT (id) DO NOTHING`,
-        [
-          DEFAULT_SITE_SETTINGS.brandName,
-          DEFAULT_SITE_SETTINGS.brandTagline,
-          DEFAULT_SITE_SETTINGS.logoUrl,
-          DEFAULT_SITE_SETTINGS.announcementEnabled,
-          DEFAULT_SITE_SETTINGS.announcementText,
-          DEFAULT_SITE_SETTINGS.announcementPhone,
-          DEFAULT_SITE_SETTINGS.announcementLink,
-          DEFAULT_SITE_SETTINGS.themePrimary,
-          DEFAULT_SITE_SETTINGS.themeSecondary,
-          DEFAULT_SITE_SETTINGS.themeAccent,
-          DEFAULT_SITE_SETTINGS.showSearch,
-          DEFAULT_SITE_SETTINGS.showPhone,
-          DEFAULT_SITE_SETTINGS.showWishlist,
-          DEFAULT_SITE_SETTINGS.showAccount,
-          DEFAULT_SITE_SETTINGS.showCart,
-          JSON.stringify(DEFAULT_NAV_LINKS),
-        ]
-      )
-    }
-
-    return true
-  })().catch((err) => {
-    schemaReadyPromise = null
-    throw err
-  })
-
-  return schemaReadyPromise
+function slugify(str = '') {
+  return String(str)
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || `item-${Date.now()}`
 }
 
 function mapSettingsRow(row) {
@@ -187,20 +41,74 @@ function mapSettingsRow(row) {
     navLinks: Array.isArray(row.header_nav_json) && row.header_nav_json.length > 0
       ? row.header_nav_json
       : DEFAULT_NAV_LINKS,
+    footer: row.footer_json && Object.keys(row.footer_json).length > 0
+      ? { ...DEFAULT_SITE_SETTINGS.footer, ...row.footer_json }
+      : DEFAULT_SITE_SETTINGS.footer,
     updatedAt: row.updated_at,
   }
 }
 
-function requireAdmin(req, res, next) {
+function mapProductRow(r) {
+  return {
+    id: r.id,
+    name: r.name,
+    slug: r.slug,
+    sku: r.sku || '',
+    barcode: r.barcode || '',
+    brand: r.brand || 'Save & Smile',
+    price: Number(r.price),
+    compareAtPrice: r.compare_at_price ? Number(r.compare_at_price) : null,
+    stock: Number(r.stock),
+    lowStockThreshold: Number(r.low_stock_threshold ?? 5),
+    shortDescription: r.short_description || '',
+    description: r.description || '',
+    specifications: Array.isArray(r.specifications_json) ? r.specifications_json : [],
+    images: Array.isArray(r.images_json) ? r.images_json : [],
+    videoUrl: r.video_url || '',
+    variants: Array.isArray(r.variants_json) ? r.variants_json : [],
+    categoryIds: Array.isArray(r.category_ids) ? r.category_ids.filter(Boolean) : [],
+    categoryNames: Array.isArray(r.category_names) ? r.category_names.filter(Boolean) : [],
+    isFeatured: Boolean(r.is_featured),
+    isTrending: Boolean(r.is_trending),
+    isBestseller: Boolean(r.is_bestseller),
+    isNew: Boolean(r.is_new),
+    isFlashSale: Boolean(r.is_flash_sale),
+    flashSaleEnd: r.flash_sale_end,
+    rating: Number(r.rating ?? 5),
+    reviewCount: Number(r.review_count ?? 0),
+    seoTitle: r.seo_title || '',
+    seoDescription: r.seo_description || '',
+    isActive: Boolean(r.is_active),
+    createdAt: r.created_at,
+  }
+}
+
+function requireStaff(allowedRoles = STAFF_ROLES) {
+  return (req, res, next) => {
+    const authHeader = req.headers.authorization || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null
+    if (!token) return res.status(401).json({ error: 'Authentication required' })
+    try {
+      const decoded = jwt.verify(token, JWT_SECRET)
+      if (!allowedRoles.includes(decoded.role)) {
+        return res.status(403).json({ error: 'Insufficient role permissions' })
+      }
+      req.user = decoded
+      return next()
+    } catch {
+      return res.status(401).json({ error: 'Invalid or expired session' })
+    }
+  }
+}
+
+function requireCustomer(req, res, next) {
   const authHeader = req.headers.authorization || ''
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null
-  if (!token) return res.status(401).json({ error: 'Authentication required' })
+  if (!token) return res.status(401).json({ error: 'Customer login required' })
   try {
     const decoded = jwt.verify(token, JWT_SECRET)
-    if (decoded.role !== 'admin') {
-      return res.status(403).json({ error: 'Administrator privileges required' })
-    }
-    req.user = decoded
+    if (decoded.type !== 'customer') return res.status(403).json({ error: 'Invalid customer session' })
+    req.customer = decoded
     return next()
   } catch {
     return res.status(401).json({ error: 'Invalid or expired session' })
@@ -220,7 +128,80 @@ app.get('/api/health', async (req, res) => {
   }
 })
 
-// ── Auth Routes ──────────────────────────────────────────────────────────────
+// ── Storefront Bundle ────────────────────────────────────────────────────────
+app.get('/api/storefront', async (req, res) => {
+  try {
+    const db = getPool()
+    if (!db) {
+      return res.json({ heroSlides: [], categories: [], products: [], reviews: [] })
+    }
+    await ensureSchema()
+    const [slidesRes, catsRes, prodsRes, reviewsRes] = await Promise.all([
+      db.query('SELECT * FROM hero_slides WHERE is_active = true ORDER BY sort_order ASC, id ASC'),
+      db.query('SELECT * FROM categories WHERE is_active = true ORDER BY sort_order ASC, id ASC'),
+      db.query(`
+        SELECT p.*,
+               COALESCE(ARRAY_AGG(DISTINCT pc.category_id) FILTER (WHERE pc.category_id IS NOT NULL), '{}') AS category_ids,
+               COALESCE(ARRAY_AGG(DISTINCT c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS category_names
+        FROM products p
+        LEFT JOIN product_categories pc ON pc.product_id = p.id
+        LEFT JOIN categories c ON c.id = pc.category_id
+        WHERE p.is_active = true
+        GROUP BY p.id
+        ORDER BY p.created_at DESC, p.id DESC
+      `),
+      db.query('SELECT * FROM reviews WHERE is_approved = true ORDER BY created_at DESC LIMIT 24'),
+    ])
+
+    return res.json({
+      heroSlides: slidesRes.rows.map((s) => ({
+        id: s.id,
+        label: s.label,
+        title: s.title,
+        subtitle: s.subtitle,
+        primaryCtaText: s.primary_cta_text,
+        primaryCtaUrl: s.primary_cta_url,
+        secondaryCtaText: s.secondary_cta_text,
+        secondaryCtaUrl: s.secondary_cta_url,
+        desktopImage: s.desktop_image,
+        tabletImage: s.tablet_image,
+        mobileImage: s.mobile_image,
+        overlayType: s.overlay_type,
+        overlayOpacity: Number(s.overlay_opacity ?? 0.45),
+        animationStyle: s.animation_style || 'fade-up',
+        durationMs: Number(s.duration_ms || 5200),
+        sortOrder: s.sort_order,
+        isActive: s.is_active,
+      })),
+      categories: catsRes.rows.map((c) => ({
+        id: c.id,
+        name: c.name,
+        slug: c.slug,
+        parentId: c.parent_id,
+        description: c.description,
+        imageUrl: c.image_url,
+        bannerUrl: c.banner_url,
+        isFeatured: c.is_featured,
+        sortOrder: c.sort_order,
+        isActive: c.is_active,
+      })),
+      products: prodsRes.rows.map(mapProductRow),
+      reviews: reviewsRes.rows.map((r) => ({
+        id: r.id,
+        productId: r.product_id,
+        customerName: r.customer_name,
+        rating: r.rating,
+        comment: r.comment,
+        isFeatured: r.is_featured,
+        createdAt: r.created_at,
+      })),
+    })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+// ── Staff Auth ───────────────────────────────────────────────────────────────
 app.post('/api/auth/login', async (req, res) => {
   try {
     const { username, email, password } = req.body || {}
@@ -230,60 +211,44 @@ app.post('/api/auth/login', async (req, res) => {
     }
 
     const db = getPool()
-    if (db) {
-      await ensureSchema()
-      const result = await db.query(
-        `SELECT id, name, username, email, password_hash, role, is_active
-         FROM staff_accounts
-         WHERE LOWER(username) = $1 OR LOWER(email) = $1
-         LIMIT 1`,
-        [identifier]
-      )
-      if (result.rows.length === 0) {
-        return res.status(401).json({ error: 'Invalid username or password.' })
-      }
-      const staff = result.rows[0]
-      if (!staff.is_active) {
-        return res.status(403).json({ error: 'Account is deactivated.' })
-      }
-      const valid = await bcrypt.compare(password, staff.password_hash)
-      if (!valid) {
-        return res.status(401).json({ error: 'Invalid username or password.' })
-      }
-      const token = jwt.sign(
-        { id: staff.id, username: staff.username, email: staff.email, role: staff.role, name: staff.name },
-        JWT_SECRET,
-        { expiresIn: '7d' }
-      )
-      return res.json({
-        token,
-        user: { id: staff.id, name: staff.name, username: staff.username, email: staff.email, role: staff.role },
-      })
+    await ensureSchema()
+    const result = await db.query(
+      `SELECT id, name, username, email, password_hash, role, is_active
+       FROM staff_accounts
+       WHERE LOWER(username) = $1 OR LOWER(email) = $1
+       LIMIT 1`,
+      [identifier]
+    )
+    if (result.rows.length === 0) {
+      return res.status(401).json({ error: 'Invalid username or password.' })
     }
-
-    // Fallback when DATABASE_URL is not configured locally
-    if ((identifier === 'admin' || identifier === 'admin@saveandsmile.pk') && password === DEFAULT_ADMIN_PASSWORD) {
-      const token = jwt.sign(
-        { id: 1, username: 'admin', email: 'admin@saveandsmile.pk', role: 'admin', name: 'Store Administrator' },
-        JWT_SECRET,
-        { expiresIn: '7d' }
-      )
-      return res.json({
-        token,
-        user: { id: 1, name: 'Store Administrator', username: 'admin', email: 'admin@saveandsmile.pk', role: 'admin' },
-      })
+    const staff = result.rows[0]
+    if (!staff.is_active) {
+      return res.status(403).json({ error: 'Account is deactivated.' })
     }
-    return res.status(401).json({ error: 'Invalid username or password.' })
+    const valid = await bcrypt.compare(password, staff.password_hash)
+    if (!valid) {
+      return res.status(401).json({ error: 'Invalid username or password.' })
+    }
+    const token = jwt.sign(
+      { id: staff.id, username: staff.username, email: staff.email, role: staff.role, name: staff.name },
+      JWT_SECRET,
+      { expiresIn: '7d' }
+    )
+    return res.json({
+      token,
+      user: { id: staff.id, name: staff.name, username: staff.username, email: staff.email, role: staff.role },
+    })
   } catch (err) {
     return res.status(500).json({ error: err.message })
   }
 })
 
-app.get('/api/auth/me', requireAdmin, (req, res) => {
+app.get('/api/auth/me', requireStaff(), (req, res) => {
   return res.json({ user: req.user })
 })
 
-// ── Site / Header Settings Routes ────────────────────────────────────────────
+// ── Site / Header / Footer Settings ──────────────────────────────────────────
 app.get('/api/site-settings', async (req, res) => {
   try {
     const db = getPool()
@@ -296,16 +261,13 @@ app.get('/api/site-settings', async (req, res) => {
   }
 })
 
-app.put('/api/site-settings', requireAdmin, async (req, res) => {
+app.put('/api/site-settings', requireStaff(['super_admin', 'admin', 'content_manager']), async (req, res) => {
   try {
     const body = req.body || {}
     const db = getPool()
-    if (!db) {
-      return res.status(503).json({ error: 'Database not configured.' })
-    }
     await ensureSchema()
-
     const navLinks = Array.isArray(body.navLinks) ? body.navLinks : DEFAULT_NAV_LINKS
+    const footer = body.footer || DEFAULT_SITE_SETTINGS.footer
 
     const result = await db.query(
       `UPDATE site_settings
@@ -325,6 +287,7 @@ app.put('/api/site-settings', requireAdmin, async (req, res) => {
            show_account = $14,
            show_cart = $15,
            header_nav_json = $16::jsonb,
+           footer_json = $17::jsonb,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = 1
        RETURNING *`,
@@ -345,21 +308,759 @@ app.put('/api/site-settings', requireAdmin, async (req, res) => {
         body.showAccount ?? true,
         body.showCart ?? true,
         JSON.stringify(navLinks),
+        JSON.stringify(footer),
       ]
     )
-
     return res.json(mapSettingsRow(result.rows[0]))
   } catch (err) {
     return res.status(500).json({ error: err.message })
   }
 })
 
-// Local development server
+// ── WebP Media Upload (Supabase Storage) ─────────────────────────────────────
+app.post('/api/upload', requireStaff(), async (req, res) => {
+  try {
+    const { image, folder } = req.body || {}
+    if (!image) return res.status(400).json({ error: 'Image payload is required.' })
+    const publicUrl = await uploadWebpToSupabase(image, folder || 'general')
+    return res.status(201).json({ url: publicUrl })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+// ── Hero Slides CRUD ─────────────────────────────────────────────────────────
+app.get('/api/hero-slides', async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const result = await db.query('SELECT * FROM hero_slides ORDER BY sort_order ASC, id ASC')
+    return res.json(result.rows)
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/hero-slides', requireStaff(['super_admin', 'admin', 'content_manager']), async (req, res) => {
+  try {
+    const b = req.body || {}
+    const db = getPool()
+    await ensureSchema()
+    const resDb = await db.query(
+      `INSERT INTO hero_slides (
+        label, title, subtitle, primary_cta_text, primary_cta_url,
+        secondary_cta_text, secondary_cta_url, desktop_image, tablet_image, mobile_image,
+        overlay_type, overlay_opacity, animation_style, duration_ms, sort_order, is_active
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+      [
+        b.label || '', b.title || '', b.subtitle || '',
+        b.primaryCtaText || 'Shop Now', b.primaryCtaUrl || '/shop',
+        b.secondaryCtaText || '', b.secondaryCtaUrl || '/categories',
+        b.desktopImage || '', b.tabletImage || '', b.mobileImage || '',
+        b.overlayType || 'gradient', Number(b.overlayOpacity ?? 0.45),
+        b.animationStyle || 'fade-up', Number(b.durationMs || 5200),
+        Number(b.sortOrder || 0), b.isActive !== false,
+      ]
+    )
+    return res.status(201).json(resDb.rows[0])
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.put('/api/hero-slides/:id', requireStaff(['super_admin', 'admin', 'content_manager']), async (req, res) => {
+  try {
+    const b = req.body || {}
+    const db = getPool()
+    await ensureSchema()
+    const resDb = await db.query(
+      `UPDATE hero_slides
+       SET label=$1, title=$2, subtitle=$3, primary_cta_text=$4, primary_cta_url=$5,
+           secondary_cta_text=$6, secondary_cta_url=$7, desktop_image=$8, tablet_image=$9,
+           mobile_image=$10, overlay_type=$11, overlay_opacity=$12, animation_style=$13,
+           duration_ms=$14, sort_order=$15, is_active=$16
+       WHERE id=$17 RETURNING *`,
+      [
+        b.label || '', b.title || '', b.subtitle || '',
+        b.primaryCtaText || '', b.primaryCtaUrl || '/shop',
+        b.secondaryCtaText || '', b.secondaryCtaUrl || '/categories',
+        b.desktopImage || '', b.tabletImage || '', b.mobileImage || '',
+        b.overlayType || 'gradient', Number(b.overlayOpacity ?? 0.45),
+        b.animationStyle || 'fade-up', Number(b.durationMs || 5200),
+        Number(b.sortOrder || 0), b.isActive !== false, req.params.id,
+      ]
+    )
+    if (!resDb.rows.length) return res.status(404).json({ error: 'Slide not found' })
+    return res.json(resDb.rows[0])
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.delete('/api/hero-slides/:id', requireStaff(['super_admin', 'admin', 'content_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const existing = await db.query('SELECT desktop_image, tablet_image, mobile_image FROM hero_slides WHERE id=$1', [req.params.id])
+    if (!existing.rows.length) return res.status(404).json({ error: 'Slide not found' })
+    await db.query('DELETE FROM hero_slides WHERE id=$1', [req.params.id])
+    const s = existing.rows[0]
+    await Promise.all([s.desktop_image, s.tablet_image, s.mobile_image].filter(Boolean).map(deleteFromSupabase))
+    return res.json({ success: true })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+// ── Categories CRUD ──────────────────────────────────────────────────────────
+app.get('/api/categories', async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const result = await db.query('SELECT * FROM categories ORDER BY sort_order ASC, id ASC')
+    return res.json(result.rows.map((c) => ({
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      parentId: c.parent_id,
+      description: c.description,
+      imageUrl: c.image_url,
+      bannerUrl: c.banner_url,
+      isFeatured: c.is_featured,
+      sortOrder: c.sort_order,
+      isActive: c.is_active,
+    })))
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/categories', requireStaff(['super_admin', 'admin', 'product_manager', 'content_manager']), async (req, res) => {
+  try {
+    const b = req.body || {}
+    if (!b.name?.trim()) return res.status(400).json({ error: 'Category name is required.' })
+    const db = getPool()
+    await ensureSchema()
+    const slug = b.slug ? slugify(b.slug) : slugify(b.name)
+    const resDb = await db.query(
+      `INSERT INTO categories (name, slug, parent_id, description, image_url, banner_url, is_featured, sort_order, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [
+        b.name.trim(), slug, b.parentId || null, b.description || '',
+        b.imageUrl || '', b.bannerUrl || '', Boolean(b.isFeatured),
+        Number(b.sortOrder || 0), b.isActive !== false,
+      ]
+    )
+    return res.status(201).json(resDb.rows[0])
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.put('/api/categories/:id', requireStaff(['super_admin', 'admin', 'product_manager', 'content_manager']), async (req, res) => {
+  try {
+    const b = req.body || {}
+    const db = getPool()
+    await ensureSchema()
+    const slug = b.slug ? slugify(b.slug) : slugify(b.name)
+    const resDb = await db.query(
+      `UPDATE categories
+       SET name=$1, slug=$2, parent_id=$3, description=$4, image_url=$5, banner_url=$6,
+           is_featured=$7, sort_order=$8, is_active=$9
+       WHERE id=$10 RETURNING *`,
+      [
+        b.name.trim(), slug, b.parentId || null, b.description || '',
+        b.imageUrl || '', b.bannerUrl || '', Boolean(b.isFeatured),
+        Number(b.sortOrder || 0), b.isActive !== false, req.params.id,
+      ]
+    )
+    if (!resDb.rows.length) return res.status(404).json({ error: 'Category not found' })
+    return res.json(resDb.rows[0])
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.delete('/api/categories/:id', requireStaff(['super_admin', 'admin', 'product_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const existing = await db.query('SELECT image_url, banner_url FROM categories WHERE id=$1', [req.params.id])
+    if (!existing.rows.length) return res.status(404).json({ error: 'Category not found' })
+    await db.query('DELETE FROM categories WHERE id=$1', [req.params.id])
+    const c = existing.rows[0]
+    await Promise.all([c.image_url, c.banner_url].filter(Boolean).map(deleteFromSupabase))
+    return res.json({ success: true })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+// ── Products CRUD & Search ───────────────────────────────────────────────────
+app.get('/api/products', async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const { q, category, sort, minPrice, maxPrice, inStock, includeInactive } = req.query
+    const params = []
+    const where = []
+
+    if (!includeInactive) where.push('p.is_active = true')
+    if (q) {
+      params.push(`%${String(q).trim()}%`)
+      where.push(`(p.name ILIKE $${params.length} OR p.short_description ILIKE $${params.length} OR p.sku ILIKE $${params.length})`)
+    }
+    if (minPrice) {
+      params.push(Number(minPrice))
+      where.push(`p.price >= $${params.length}`)
+    }
+    if (maxPrice) {
+      params.push(Number(maxPrice))
+      where.push(`p.price <= $${params.length}`)
+    }
+    if (inStock === 'true') {
+      where.push('p.stock > 0')
+    }
+    if (category) {
+      params.push(String(category).trim())
+      where.push(`EXISTS (SELECT 1 FROM product_categories pc2 JOIN categories c2 ON c2.id = pc2.category_id WHERE pc2.product_id = p.id AND (c2.slug = $${params.length} OR c2.id::text = $${params.length}))`)
+    }
+
+    let orderClause = 'p.created_at DESC, p.id DESC'
+    if (sort === 'price_asc') orderClause = 'p.price ASC'
+    else if (sort === 'price_desc') orderClause = 'p.price DESC'
+    else if (sort === 'bestselling') orderClause = 'p.is_bestseller DESC, p.review_count DESC'
+    else if (sort === 'rating') orderClause = 'p.rating DESC'
+
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
+    const result = await db.query(
+      `SELECT p.*,
+              COALESCE(ARRAY_AGG(DISTINCT pc.category_id) FILTER (WHERE pc.category_id IS NOT NULL), '{}') AS category_ids,
+              COALESCE(ARRAY_AGG(DISTINCT c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS category_names
+       FROM products p
+       LEFT JOIN product_categories pc ON pc.product_id = p.id
+       LEFT JOIN categories c ON c.id = pc.category_id
+       ${whereSql}
+       GROUP BY p.id
+       ORDER BY ${orderClause}`,
+      params
+    )
+    return res.json(result.rows.map(mapProductRow))
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.get('/api/products/:slug', async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const result = await db.query(
+      `SELECT p.*,
+              COALESCE(ARRAY_AGG(DISTINCT pc.category_id) FILTER (WHERE pc.category_id IS NOT NULL), '{}') AS category_ids,
+              COALESCE(ARRAY_AGG(DISTINCT c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS category_names
+       FROM products p
+       LEFT JOIN product_categories pc ON pc.product_id = p.id
+       LEFT JOIN categories c ON c.id = pc.category_id
+       WHERE p.slug = $1 OR p.id::text = $1
+       GROUP BY p.id
+       LIMIT 1`,
+      [req.params.slug]
+    )
+    if (!result.rows.length) return res.status(404).json({ error: 'Product not found' })
+    return res.json(mapProductRow(result.rows[0]))
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/products', requireStaff(['super_admin', 'admin', 'product_manager']), async (req, res) => {
+  const db = getPool()
+  const client = await db.connect()
+  try {
+    const b = req.body || {}
+    if (!b.name?.trim()) return res.status(400).json({ error: 'Product name is required.' })
+    await ensureSchema()
+    await client.query('BEGIN')
+
+    const slug = b.slug ? slugify(b.slug) : `${slugify(b.name)}-${Date.now().toString().slice(-4)}`
+    const ins = await client.query(
+      `INSERT INTO products (
+        name, slug, sku, barcode, brand, price, compare_at_price, stock, low_stock_threshold,
+        short_description, description, specifications_json, images_json, video_url, variants_json,
+        is_featured, is_trending, is_bestseller, is_new, is_flash_sale, flash_sale_end,
+        seo_title, seo_description, is_active
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb,$14,$15::jsonb,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+      RETURNING *`,
+      [
+        b.name.trim(), slug, b.sku || '', b.barcode || '', b.brand || 'Save & Smile',
+        Number(b.price || 0), b.compareAtPrice ? Number(b.compareAtPrice) : null,
+        Number(b.stock || 0), Number(b.lowStockThreshold ?? 5),
+        b.shortDescription || '', b.description || '',
+        JSON.stringify(Array.isArray(b.specifications) ? b.specifications : []),
+        JSON.stringify(Array.isArray(b.images) ? b.images : []),
+        b.videoUrl || '',
+        JSON.stringify(Array.isArray(b.variants) ? b.variants : []),
+        Boolean(b.isFeatured), Boolean(b.isTrending), Boolean(b.isBestseller),
+        b.isNew !== false, Boolean(b.isFlashSale), b.flashSaleEnd || null,
+        b.seoTitle || '', b.seoDescription || '', b.isActive !== false,
+      ]
+    )
+
+    const product = ins.rows[0]
+    const catIds = Array.isArray(b.categoryIds) ? b.categoryIds.map(Number).filter(Boolean) : []
+    for (const cid of catIds) {
+      await client.query('INSERT INTO product_categories (product_id, category_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [product.id, cid])
+    }
+
+    await client.query('COMMIT')
+    return res.status(201).json(mapProductRow({ ...product, category_ids: catIds }))
+  } catch (err) {
+    await client.query('ROLLBACK')
+    return res.status(500).json({ error: err.message })
+  } finally {
+    client.release()
+  }
+})
+
+app.put('/api/products/:id', requireStaff(['super_admin', 'admin', 'product_manager', 'inventory_manager']), async (req, res) => {
+  const db = getPool()
+  const client = await db.connect()
+  try {
+    const b = req.body || {}
+    await ensureSchema()
+    await client.query('BEGIN')
+
+    const upd = await client.query(
+      `UPDATE products
+       SET name=$1, sku=$2, barcode=$3, brand=$4, price=$5, compare_at_price=$6, stock=$7,
+           low_stock_threshold=$8, short_description=$9, description=$10,
+           specifications_json=$11::jsonb, images_json=$12::jsonb, video_url=$13, variants_json=$14::jsonb,
+           is_featured=$15, is_trending=$16, is_bestseller=$17, is_new=$18, is_flash_sale=$19,
+           flash_sale_end=$20, seo_title=$21, seo_description=$22, is_active=$23, updated_at=CURRENT_TIMESTAMP
+       WHERE id=$24 RETURNING *`,
+      [
+        b.name.trim(), b.sku || '', b.barcode || '', b.brand || 'Save & Smile',
+        Number(b.price || 0), b.compareAtPrice ? Number(b.compareAtPrice) : null,
+        Number(b.stock || 0), Number(b.lowStockThreshold ?? 5),
+        b.shortDescription || '', b.description || '',
+        JSON.stringify(Array.isArray(b.specifications) ? b.specifications : []),
+        JSON.stringify(Array.isArray(b.images) ? b.images : []),
+        b.videoUrl || '',
+        JSON.stringify(Array.isArray(b.variants) ? b.variants : []),
+        Boolean(b.isFeatured), Boolean(b.isTrending), Boolean(b.isBestseller),
+        b.isNew !== false, Boolean(b.isFlashSale), b.flashSaleEnd || null,
+        b.seoTitle || '', b.seoDescription || '', b.isActive !== false,
+        req.params.id,
+      ]
+    )
+    if (!upd.rows.length) {
+      await client.query('ROLLBACK')
+      return res.status(404).json({ error: 'Product not found' })
+    }
+
+    await client.query('DELETE FROM product_categories WHERE product_id=$1', [req.params.id])
+    const catIds = Array.isArray(b.categoryIds) ? b.categoryIds.map(Number).filter(Boolean) : []
+    for (const cid of catIds) {
+      await client.query('INSERT INTO product_categories (product_id, category_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [req.params.id, cid])
+    }
+
+    await client.query('COMMIT')
+    return res.json(mapProductRow({ ...upd.rows[0], category_ids: catIds }))
+  } catch (err) {
+    await client.query('ROLLBACK')
+    return res.status(500).json({ error: err.message })
+  } finally {
+    client.release()
+  }
+})
+
+app.delete('/api/products/:id', requireStaff(['super_admin', 'admin', 'product_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const existing = await db.query('SELECT images_json FROM products WHERE id=$1', [req.params.id])
+    if (!existing.rows.length) return res.status(404).json({ error: 'Product not found' })
+    await db.query('DELETE FROM products WHERE id=$1', [req.params.id])
+    const imgs = Array.isArray(existing.rows[0].images_json) ? existing.rows[0].images_json : []
+    await Promise.all(imgs.filter(Boolean).map(deleteFromSupabase))
+    return res.json({ success: true })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+// ── Reviews & Newsletter ─────────────────────────────────────────────────────
+app.get('/api/reviews', async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const { productId } = req.query
+    const result = productId
+      ? await db.query('SELECT * FROM reviews WHERE product_id=$1 AND is_approved=true ORDER BY created_at DESC', [productId])
+      : await db.query('SELECT * FROM reviews ORDER BY created_at DESC LIMIT 50')
+    return res.json(result.rows)
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/reviews', async (req, res) => {
+  try {
+    const { productId, customerName, rating, comment } = req.body || {}
+    if (!customerName?.trim() || !comment?.trim()) {
+      return res.status(400).json({ error: 'Name and review comment are required.' })
+    }
+    const db = getPool()
+    await ensureSchema()
+    const r = await db.query(
+      `INSERT INTO reviews (product_id, customer_name, rating, comment, is_approved)
+       VALUES ($1, $2, $3, $4, true) RETURNING *`,
+      [productId || null, customerName.trim(), Math.min(5, Math.max(1, Number(rating || 5))), comment.trim()]
+    )
+    if (productId) {
+      await db.query(
+        `UPDATE products SET rating = (SELECT COALESCE(AVG(rating),5) FROM reviews WHERE product_id=$1), review_count = (SELECT COUNT(*) FROM reviews WHERE product_id=$1) WHERE id=$1`,
+        [productId]
+      )
+    }
+    return res.status(201).json(r.rows[0])
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/newsletter', async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase()
+    if (!email || !email.includes('@')) return res.status(400).json({ error: 'Valid email is required.' })
+    const db = getPool()
+    await ensureSchema()
+    await db.query('INSERT INTO newsletter_subscribers (email) VALUES ($1) ON CONFLICT (email) DO NOTHING', [email])
+    return res.status(201).json({ success: true, email })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+// ── Coupons ──────────────────────────────────────────────────────────────────
+app.get('/api/coupons', requireStaff(['super_admin', 'admin', 'content_manager']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const result = await db.query('SELECT * FROM coupons ORDER BY created_at DESC')
+    return res.json(result.rows)
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/coupons', requireStaff(['super_admin', 'admin', 'content_manager']), async (req, res) => {
+  try {
+    const b = req.body || {}
+    const code = String(b.code || '').trim().toUpperCase()
+    if (!code) return res.status(400).json({ error: 'Coupon code is required.' })
+    const db = getPool()
+    await ensureSchema()
+    const resDb = await db.query(
+      `INSERT INTO coupons (code, discount_type, discount_value, min_order, max_uses, expires_at, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [code, b.discountType || 'percent', Number(b.discountValue || 0), Number(b.minOrder || 0), b.maxUses || null, b.expiresAt || null, b.isActive !== false]
+    )
+    return res.status(201).json(resDb.rows[0])
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.post('/api/coupons/validate', async (req, res) => {
+  try {
+    const { code, subtotal } = req.body || {}
+    const db = getPool()
+    await ensureSchema()
+    const resDb = await db.query('SELECT * FROM coupons WHERE UPPER(code) = UPPER($1) AND is_active = true LIMIT 1', [String(code || '').trim()])
+    if (!resDb.rows.length) return res.status(404).json({ error: 'Invalid or expired coupon code.' })
+    const c = resDb.rows[0]
+    if (c.expires_at && new Date(c.expires_at) < new Date()) return res.status(400).json({ error: 'Coupon has expired.' })
+    if (Number(subtotal || 0) < Number(c.min_order || 0)) {
+      return res.status(400).json({ error: `Minimum order of Rs. ${c.min_order} required.` })
+    }
+    const discount = c.discount_type === 'percent'
+      ? Math.round((Number(subtotal || 0) * Number(c.discount_value)) / 100)
+      : Number(c.discount_value)
+    return res.json({ code: c.code, discount })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+// ── Orders & Checkout ────────────────────────────────────────────────────────
+app.post('/api/orders', async (req, res) => {
+  const db = getPool()
+  const client = await db.connect()
+  try {
+    const b = req.body || {}
+    if (!b.customerName?.trim() || !b.customerPhone?.trim() || !b.city?.trim() || !b.address?.trim()) {
+      return res.status(400).json({ error: 'Name, phone, city, and shipping address are required.' })
+    }
+    const items = Array.isArray(b.items) ? b.items : []
+    if (!items.length) return res.status(400).json({ error: 'Your cart is empty.' })
+
+    await ensureSchema()
+    await client.query('BEGIN')
+
+    let subtotal = 0
+    const resolvedItems = []
+    for (const it of items) {
+      const pRes = await client.query('SELECT id, name, price, stock FROM products WHERE id=$1 FOR UPDATE', [it.productId])
+      if (!pRes.rows.length) throw new Error(`Product #${it.productId} not found`)
+      const prod = pRes.rows[0]
+      const qty = Math.max(1, Number(it.quantity || 1))
+      if (prod.stock < qty) throw new Error(`Insufficient stock for ${prod.name}`)
+      await client.query('UPDATE products SET stock = stock - $1 WHERE id=$2', [qty, prod.id])
+      const lineTotal = Number(prod.price) * qty
+      subtotal += lineTotal
+      resolvedItems.push({
+        productId: prod.id,
+        productName: prod.name,
+        variantLabel: it.variantLabel || '',
+        quantity: qty,
+        unitPrice: Number(prod.price),
+        lineTotal,
+      })
+    }
+
+    const shippingFee = subtotal >= 3000 ? 0 : 200
+    const discountAmount = Math.max(0, Number(b.discountAmount || 0))
+    const total = Math.max(0, subtotal - discountAmount + shippingFee)
+    const orderNumber = `SS-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`
+
+    const ordRes = await client.query(
+      `INSERT INTO orders (
+        order_number, customer_id, customer_name, customer_email, customer_phone,
+        city, address, delivery_method, payment_method, payment_status, order_status,
+        subtotal, discount_amount, shipping_fee, total, coupon_code, notes
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Pending',$11,$12,$13,$14,$15,$16) RETURNING *`,
+      [
+        orderNumber, b.customerId || null, b.customerName.trim(), b.customerEmail || '',
+        b.customerPhone.trim(), b.city.trim(), b.address.trim(),
+        b.deliveryMethod || 'Standard COD', b.paymentMethod || 'Cash on Delivery',
+        'Pending', subtotal, discountAmount, shippingFee, total, b.couponCode || '', b.notes || '',
+      ]
+    )
+    const order = ordRes.rows[0]
+    for (const ri of resolvedItems) {
+      await client.query(
+        `INSERT INTO order_items (order_id, product_id, product_name, variant_label, quantity, unit_price, line_total)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [order.id, ri.productId, ri.productName, ri.variantLabel, ri.quantity, ri.unitPrice, ri.lineTotal]
+      )
+    }
+
+    await client.query('COMMIT')
+    return res.status(201).json({ ...order, items: resolvedItems })
+  } catch (err) {
+    await client.query('ROLLBACK')
+    return res.status(400).json({ error: err.message })
+  } finally {
+    client.release()
+  }
+})
+
+app.get('/api/orders', requireStaff(['super_admin', 'admin', 'order_manager', 'support']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const result = await db.query(`
+      SELECT o.*, COALESCE(JSON_AGG(oi.*) FILTER (WHERE oi.id IS NOT NULL), '[]') AS items
+      FROM orders o
+      LEFT JOIN order_items oi ON oi.order_id = o.id
+      GROUP BY o.id
+      ORDER BY o.created_at DESC
+    `)
+    return res.json(result.rows)
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.put('/api/orders/:id/status', requireStaff(['super_admin', 'admin', 'order_manager']), async (req, res) => {
+  const db = getPool()
+  const client = await db.connect()
+  try {
+    const { orderStatus, notes } = req.body || {}
+    await ensureSchema()
+    await client.query('BEGIN')
+    const cur = await client.query('SELECT order_status FROM orders WHERE id=$1', [req.params.id])
+    if (!cur.rows.length) {
+      await client.query('ROLLBACK')
+      return res.status(404).json({ error: 'Order not found' })
+    }
+    const prevStatus = cur.rows[0].order_status
+    if (orderStatus === 'Cancelled' && prevStatus !== 'Cancelled') {
+      const items = await client.query('SELECT product_id, quantity FROM order_items WHERE order_id=$1', [req.params.id])
+      for (const it of items.rows) {
+        if (it.product_id) {
+          await client.query('UPDATE products SET stock = stock + $1 WHERE id=$2', [it.quantity, it.product_id])
+        }
+      }
+    }
+    const upd = await client.query(
+      `UPDATE orders SET order_status=$1, notes=COALESCE($2, notes), updated_at=CURRENT_TIMESTAMP WHERE id=$3 RETURNING *`,
+      [orderStatus, notes ?? null, req.params.id]
+    )
+    await client.query('COMMIT')
+    return res.json(upd.rows[0])
+  } catch (err) {
+    await client.query('ROLLBACK')
+    return res.status(500).json({ error: err.message })
+  } finally {
+    client.release()
+  }
+})
+
+app.get('/api/orders/track/:orderNumber', async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const resDb = await db.query(
+      `SELECT order_number, order_status, payment_method, total, city, created_at, updated_at
+       FROM orders WHERE UPPER(order_number) = UPPER($1) LIMIT 1`,
+      [req.params.orderNumber.trim()]
+    )
+    if (!resDb.rows.length) return res.status(404).json({ error: 'Order not found' })
+    return res.json(resDb.rows[0])
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+// ── Customer Account Portal ──────────────────────────────────────────────────
+app.post('/api/customer/register', async (req, res) => {
+  try {
+    const { name, email, phone, password, city, address } = req.body || {}
+    if (!name?.trim() || !email?.trim() || !password) {
+      return res.status(400).json({ error: 'Name, email, and password are required.' })
+    }
+    const db = getPool()
+    await ensureSchema()
+    const hash = await bcrypt.hash(password, 10)
+    const resDb = await db.query(
+      `INSERT INTO customers (name, email, phone, password_hash, city, address)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, email, phone, city, address, created_at`,
+      [name.trim(), email.trim().toLowerCase(), phone || '', hash, city || '', address || '']
+    )
+    const customer = resDb.rows[0]
+    const token = jwt.sign({ id: customer.id, email: customer.email, type: 'customer' }, JWT_SECRET, { expiresIn: '14d' })
+    return res.status(201).json({ token, customer })
+  } catch (err) {
+    return res.status(400).json({ error: err.message.includes('unique') ? 'Email already registered.' : err.message })
+  }
+})
+
+app.post('/api/customer/login', async (req, res) => {
+  try {
+    const { email, password } = req.body || {}
+    const db = getPool()
+    await ensureSchema()
+    const resDb = await db.query('SELECT * FROM customers WHERE LOWER(email) = LOWER($1) LIMIT 1', [String(email || '').trim()])
+    if (!resDb.rows.length) return res.status(401).json({ error: 'Invalid email or password.' })
+    const c = resDb.rows[0]
+    const valid = await bcrypt.compare(password || '', c.password_hash)
+    if (!valid) return res.status(401).json({ error: 'Invalid email or password.' })
+    const token = jwt.sign({ id: c.id, email: c.email, type: 'customer' }, JWT_SECRET, { expiresIn: '14d' })
+    return res.json({
+      token,
+      customer: { id: c.id, name: c.name, email: c.email, phone: c.phone, city: c.city, address: c.address },
+    })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.get('/api/customer/me', requireCustomer, async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const [custRes, ordRes] = await Promise.all([
+      db.query('SELECT id, name, email, phone, city, address, created_at FROM customers WHERE id=$1', [req.customer.id]),
+      db.query('SELECT * FROM orders WHERE customer_id=$1 ORDER BY created_at DESC', [req.customer.id]),
+    ])
+    if (!custRes.rows.length) return res.status(404).json({ error: 'Customer not found' })
+    return res.json({ customer: custRes.rows[0], orders: ordRes.rows })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.get('/api/customers', requireStaff(['super_admin', 'admin', 'support']), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const resDb = await db.query('SELECT id, name, email, phone, city, is_active, created_at FROM customers ORDER BY created_at DESC')
+    return res.json(resDb.rows)
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+// ── CMS Pages & Analytics ────────────────────────────────────────────────────
+app.get('/api/pages/:slug', async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const resDb = await db.query('SELECT * FROM cms_pages WHERE slug=$1', [req.params.slug])
+    if (!resDb.rows.length) return res.status(404).json({ error: 'Page not found' })
+    return res.json(resDb.rows[0])
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.put('/api/pages/:slug', requireStaff(['super_admin', 'admin', 'content_manager']), async (req, res) => {
+  try {
+    const { title, content, metaDescription } = req.body || {}
+    const db = getPool()
+    await ensureSchema()
+    const resDb = await db.query(
+      `INSERT INTO cms_pages (slug, title, content, meta_description, updated_at)
+       VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
+       ON CONFLICT (slug) DO UPDATE SET title=$2, content=$3, meta_description=$4, updated_at=CURRENT_TIMESTAMP
+       RETURNING *`,
+      [req.params.slug, title || req.params.slug, content || '', metaDescription || '']
+    )
+    return res.json(resDb.rows[0])
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
+app.get('/api/admin/analytics', requireStaff(), async (req, res) => {
+  try {
+    const db = getPool()
+    await ensureSchema()
+    const [rev, ordCounts, prodCount, custCount, lowStock] = await Promise.all([
+      db.query(`SELECT COALESCE(SUM(total), 0) AS revenue FROM orders WHERE order_status != 'Cancelled'`),
+      db.query(`SELECT order_status, COUNT(*)::int AS count FROM orders GROUP BY order_status`),
+      db.query(`SELECT COUNT(*)::int AS count FROM products`),
+      db.query(`SELECT COUNT(*)::int AS count FROM customers`),
+      db.query(`SELECT id, name, sku, stock FROM products WHERE stock <= low_stock_threshold ORDER BY stock ASC LIMIT 10`),
+    ])
+    return res.json({
+      totalRevenue: Number(rev.rows[0].revenue || 0),
+      orderStatusCounts: ordCounts.rows,
+      totalProducts: prodCount.rows[0].count,
+      totalCustomers: custCount.rows[0].count,
+      lowStockProducts: lowStock.rows,
+    })
+  } catch (err) {
+    return res.status(500).json({ error: err.message })
+  }
+})
+
 if (!process.env.VERCEL) {
   const PORT = process.env.PORT || 3001
-  app.listen(PORT, () => {
-    console.log(`Save & Smile API listening on http://localhost:${PORT}`)
-  })
+  app.listen(PORT, () => console.log(`Save & Smile API listening on http://localhost:${PORT}`))
 }
 
 export default app

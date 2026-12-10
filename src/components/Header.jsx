@@ -12,20 +12,8 @@ import {
   ArrowRight,
   Sparkles,
 } from 'lucide-react'
+import { useSiteSettings } from '../context/SiteSettingsContext'
 import '../styles/header.css'
-
-const NAV_ITEMS = [
-  { label: 'Home', to: '/' },
-  { label: 'All Products', to: '/shop' },
-  { label: 'Product Categories', to: '/categories', hasDropdown: true },
-  { label: 'Wholesale & Bulk Buying', to: '/wholesale' },
-  { label: 'Reviews', to: '/reviews' },
-  { label: 'Contact Us', to: '/contact' },
-]
-
-const ANNOUNCEMENT_TEXT = 'Join Our Community Group Today — Send Your Name, City & Area to'
-const WHATSAPP_NUMBER = '0321-8273588'
-const WHATSAPP_HREF = 'https://wa.me/923218273588'
 
 export default function Header({
   cartCount = 0,
@@ -33,6 +21,7 @@ export default function Header({
   categories = [],
 }) {
   const location = useLocation()
+  const { settings } = useSiteSettings()
   const [scrolled, setScrolled] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [catDropdownOpen, setCatDropdownOpen] = useState(false)
@@ -40,6 +29,8 @@ export default function Header({
   const [searchQuery, setSearchQuery] = useState('')
   const dropdownRef = useRef(null)
   const searchInputRef = useRef(null)
+
+  const activeNavLinks = (settings.navLinks || []).filter((n) => n.enabled !== false)
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 18)
@@ -82,32 +73,35 @@ export default function Header({
   const handleSearchSubmit = (e) => {
     e.preventDefault()
     if (!searchQuery.trim()) return
-    // Hook into search route when catalog page is added
     setSearchOpen(false)
   }
 
   return (
     <>
-      {/* Top Announcement Marquee */}
-      <div className="ss-topbar" role="region" aria-label="Store announcements">
-        <div className="ss-marquee-track">
-          {[0, 1, 2, 3].map((idx) => (
-            <div className="ss-marquee-item" key={idx} aria-hidden={idx > 0}>
-              <span className="ss-marquee-dot" />
-              <span>{ANNOUNCEMENT_TEXT}</span>
-              <a
-                href={WHATSAPP_HREF}
-                target="_blank"
-                rel="noreferrer"
-                className="ss-marquee-phone"
-              >
-                {WHATSAPP_NUMBER}
-              </a>
-              <span className="ss-marquee-sep">|</span>
-            </div>
-          ))}
+      {/* Top Announcement Marquee (Backend Controlled) */}
+      {settings.announcementEnabled && (
+        <div className="ss-topbar" role="region" aria-label="Store announcements">
+          <div className="ss-marquee-track">
+            {[0, 1, 2, 3].map((idx) => (
+              <div className="ss-marquee-item" key={idx} aria-hidden={idx > 0}>
+                <span className="ss-marquee-dot" />
+                <span>{settings.announcementText}</span>
+                {settings.announcementPhone && (
+                  <a
+                    href={settings.announcementLink || `https://wa.me/92${settings.announcementPhone.replace(/[^0-9]/g, '').replace(/^0/, '')}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="ss-marquee-phone"
+                  >
+                    {settings.announcementPhone}
+                  </a>
+                )}
+                <span className="ss-marquee-sep">|</span>
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Main Floating Navbar */}
       <header className={`ss-header-sticky ${scrolled ? 'is-scrolled' : ''}`}>
@@ -124,50 +118,23 @@ export default function Header({
               <LayoutGrid size={20} strokeWidth={2} />
             </button>
 
-            <Link to="/" className="ss-logo-link" aria-label="Save & Smile Home">
-              <div className="ss-logo-emblem">
-                <svg
-                  width="24"
-                  height="24"
-                  viewBox="0 0 28 28"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M4.5 6.5H7.2L9.4 16.8C9.6 17.8 10.5 18.5 11.5 18.5H20.4C21.4 18.5 22.3 17.8 22.6 16.9L24.2 10.5H8.2"
-                    stroke="#FFFFFF"
-                    strokeWidth="2.1"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M12.5 13.5C13.7 14.9 16.1 14.9 17.3 13.5"
-                    stroke="#34D399"
-                    strokeWidth="2.1"
-                    strokeLinecap="round"
-                  />
-                  <circle cx="11.5" cy="22.3" r="1.6" fill="#FFFFFF" />
-                  <circle cx="20.2" cy="22.3" r="1.6" fill="#34D399" />
-                </svg>
-              </div>
-              <div className="ss-logo-text">
-                <span className="ss-logo-title">
-                  SAVE <span className="ss-logo-amp">&amp;</span> SMILE
-                </span>
-                <span className="ss-logo-sub">Smart Gadgets &amp; Lifestyle</span>
-              </div>
+            <Link to="/" className="ss-logo-pill" aria-label={`${settings.brandName} Home`}>
+              <img
+                src={settings.logoUrl || '/images/logo.png'}
+                alt={settings.brandName || 'Save & Smile'}
+                className="ss-logo-img"
+              />
             </Link>
           </div>
 
-          {/* Center: Desktop Navigation */}
+          {/* Center: Desktop Navigation (Backend Controlled) */}
           <ul className="ss-nav-links">
-            {NAV_ITEMS.map((item) => {
+            {activeNavLinks.map((item) => {
               const isActive = location.pathname === item.to
               if (item.hasDropdown) {
                 return (
                   <li
-                    key={item.to}
+                    key={item.to + item.label}
                     ref={dropdownRef}
                     className={`ss-nav-item ${catDropdownOpen ? 'is-open' : ''}`}
                   >
@@ -185,7 +152,7 @@ export default function Header({
                       <div className="ss-dropdown-panel" role="menu">
                         <div className="ss-dropdown-header">
                           <span className="ss-dropdown-title">
-                            <Sparkles size={14} style={{ marginRight: 6, color: '#059669', verticalAlign: '-2px' }} />
+                            <Sparkles size={14} style={{ marginRight: 6, color: 'var(--ss-theme-accent)', verticalAlign: '-2px' }} />
                             Product Categories
                           </span>
                           <Link
@@ -224,7 +191,7 @@ export default function Header({
               }
 
               return (
-                <li key={item.to} className="ss-nav-item">
+                <li key={item.to + item.label} className="ss-nav-item">
                   <Link
                     to={item.to}
                     className={`ss-nav-link ${isActive ? 'is-active' : ''}`}
@@ -236,56 +203,66 @@ export default function Header({
             })}
           </ul>
 
-          {/* Right: Action Icons */}
+          {/* Right: Action Icons (Backend Controlled) */}
           <div className="ss-actions">
-            <button
-              type="button"
-              className="ss-icon-btn"
-              onClick={() => setSearchOpen((v) => !v)}
-              aria-label="Search products"
-              aria-expanded={searchOpen}
-              title="Search"
-            >
-              <Search size={18} strokeWidth={2} />
-            </button>
+            {settings.showSearch && (
+              <button
+                type="button"
+                className="ss-icon-btn"
+                onClick={() => setSearchOpen((v) => !v)}
+                aria-label="Search products"
+                aria-expanded={searchOpen}
+                title="Search"
+              >
+                <Search size={18} strokeWidth={2} />
+              </button>
+            )}
 
-            <a
-              href={`tel:+923218273588`}
-              className="ss-icon-btn ss-hide-xs"
-              aria-label="Call Save & Smile support"
-              title="Call 0321-8273588"
-            >
-              <PhoneCall size={18} strokeWidth={2} />
-            </a>
+            {settings.showPhone && (
+              <a
+                href={`tel:${(settings.announcementPhone || '0321-8273588').replace(/[^0-9+]/g, '')}`}
+                className="ss-icon-btn ss-hide-xs"
+                aria-label={`Call ${settings.brandName} support`}
+                title={`Call ${settings.announcementPhone || '0321-8273588'}`}
+              >
+                <PhoneCall size={18} strokeWidth={2} />
+              </a>
+            )}
 
-            <Link
-              to="/wishlist"
-              className="ss-icon-btn ss-hide-xs"
-              aria-label={`Wishlist (${wishlistCount} items)`}
-              title="Wishlist"
-            >
-              <Heart size={18} strokeWidth={2} />
-              {wishlistCount > 0 && <span className="ss-badge">{wishlistCount}</span>}
-            </Link>
+            {settings.showWishlist && (
+              <Link
+                to="/wishlist"
+                className="ss-icon-btn ss-hide-xs"
+                aria-label={`Wishlist (${wishlistCount} items)`}
+                title="Wishlist"
+              >
+                <Heart size={18} strokeWidth={2} />
+                {wishlistCount > 0 && <span className="ss-badge">{wishlistCount}</span>}
+              </Link>
+            )}
 
-            <Link
-              to="/account"
-              className="ss-icon-btn ss-hide-xs"
-              aria-label="My Account"
-              title="Account"
-            >
-              <User size={18} strokeWidth={2} />
-            </Link>
+            {settings.showAccount && (
+              <Link
+                to="/account"
+                className="ss-icon-btn ss-hide-xs"
+                aria-label="My Account"
+                title="Account"
+              >
+                <User size={18} strokeWidth={2} />
+              </Link>
+            )}
 
-            <Link
-              to="/cart"
-              className="ss-icon-btn is-cart"
-              aria-label={`Shopping Cart (${cartCount} items)`}
-              title="Cart"
-            >
-              <ShoppingCart size={18} strokeWidth={2} />
-              <span className="ss-badge">{cartCount}</span>
-            </Link>
+            {settings.showCart && (
+              <Link
+                to="/cart"
+                className="ss-icon-btn is-cart"
+                aria-label={`Shopping Cart (${cartCount} items)`}
+                title="Cart"
+              >
+                <ShoppingCart size={18} strokeWidth={2} />
+                <span className="ss-badge">{cartCount}</span>
+              </Link>
+            )}
           </div>
         </nav>
 
@@ -329,11 +306,12 @@ export default function Header({
           />
           <aside className="ss-drawer" aria-label="Navigation menu">
             <div className="ss-drawer-head">
-              <div className="ss-logo-text">
-                <span className="ss-logo-title">
-                  SAVE <span className="ss-logo-amp">&amp;</span> SMILE
-                </span>
-                <span className="ss-logo-sub">Menu &amp; Categories</span>
+              <div className="ss-logo-pill" style={{ padding: '4px 10px' }}>
+                <img
+                  src={settings.logoUrl || '/images/logo.png'}
+                  alt={settings.brandName || 'Save & Smile'}
+                  style={{ height: 34, width: 'auto', display: 'block' }}
+                />
               </div>
               <button
                 type="button"
@@ -347,10 +325,10 @@ export default function Header({
 
             <div className="ss-drawer-body">
               <ul className="ss-drawer-nav">
-                {NAV_ITEMS.map((item) => {
+                {activeNavLinks.map((item) => {
                   const isActive = location.pathname === item.to
                   return (
-                    <li key={item.to}>
+                    <li key={item.to + item.label}>
                       <Link
                         to={item.to}
                         className={`ss-drawer-link ${isActive ? 'is-active' : ''}`}
@@ -362,33 +340,42 @@ export default function Header({
                     </li>
                   )
                 })}
-                <li>
-                  <Link
-                    to="/wishlist"
-                    className="ss-drawer-link"
-                    onClick={() => setDrawerOpen(false)}
-                  >
-                    <span>Wishlist ({wishlistCount})</span>
-                    <Heart size={16} />
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    to="/account"
-                    className="ss-drawer-link"
-                    onClick={() => setDrawerOpen(false)}
-                  >
-                    <span>My Account</span>
-                    <User size={16} />
-                  </Link>
-                </li>
+                {settings.showWishlist && (
+                  <li>
+                    <Link
+                      to="/wishlist"
+                      className="ss-drawer-link"
+                      onClick={() => setDrawerOpen(false)}
+                    >
+                      <span>Wishlist ({wishlistCount})</span>
+                      <Heart size={16} />
+                    </Link>
+                  </li>
+                )}
+                {settings.showAccount && (
+                  <li>
+                    <Link
+                      to="/account"
+                      className="ss-drawer-link"
+                      onClick={() => setDrawerOpen(false)}
+                    >
+                      <span>My Account</span>
+                      <User size={16} />
+                    </Link>
+                  </li>
+                )}
               </ul>
             </div>
 
             <div className="ss-drawer-footer">
               <span>Support:</span>
-              <a href={WHATSAPP_HREF} target="_blank" rel="noreferrer" className="ss-marquee-phone">
-                {WHATSAPP_NUMBER}
+              <a
+                href={settings.announcementLink || 'https://wa.me/923218273588'}
+                target="_blank"
+                rel="noreferrer"
+                className="ss-marquee-phone"
+              >
+                {settings.announcementPhone || '0321-8273588'}
               </a>
             </div>
           </aside>

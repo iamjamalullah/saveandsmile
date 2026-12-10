@@ -119,6 +119,21 @@ export async function ensureSchema() {
         is_active BOOLEAN NOT NULL DEFAULT true,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS label VARCHAR(120) DEFAULT '';
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS title VARCHAR(255) NOT NULL DEFAULT '';
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS subtitle TEXT DEFAULT '';
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS primary_cta_text VARCHAR(80) DEFAULT 'Shop Now';
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS primary_cta_url VARCHAR(500) DEFAULT '/shop';
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS secondary_cta_text VARCHAR(80) DEFAULT '';
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS secondary_cta_url VARCHAR(500) DEFAULT '/categories';
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS desktop_image VARCHAR(600) NOT NULL DEFAULT '';
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS tablet_image VARCHAR(600) DEFAULT '';
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS mobile_image VARCHAR(600) DEFAULT '';
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS overlay_type VARCHAR(40) DEFAULT 'gradient';
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS overlay_opacity NUMERIC(3,2) DEFAULT 0.45;
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS animation_style VARCHAR(40) DEFAULT 'fade-up';
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS duration_ms INTEGER DEFAULT 5200;
+      ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0;
       ALTER TABLE hero_slides ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
     `)
 
@@ -136,6 +151,12 @@ export async function ensureSchema() {
         is_active BOOLEAN NOT NULL DEFAULT true,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+      ALTER TABLE categories ADD COLUMN IF NOT EXISTS parent_id INTEGER;
+      ALTER TABLE categories ADD COLUMN IF NOT EXISTS description TEXT DEFAULT '';
+      ALTER TABLE categories ADD COLUMN IF NOT EXISTS image_url VARCHAR(600) DEFAULT '';
+      ALTER TABLE categories ADD COLUMN IF NOT EXISTS banner_url VARCHAR(600) DEFAULT '';
+      ALTER TABLE categories ADD COLUMN IF NOT EXISTS is_featured BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE categories ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0;
       ALTER TABLE categories ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
     `)
 
@@ -171,6 +192,28 @@ export async function ensureSchema() {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS slug VARCHAR(255);
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS sku VARCHAR(100) DEFAULT '';
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS barcode VARCHAR(100) DEFAULT '';
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS brand VARCHAR(120) DEFAULT 'Save & Smile';
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS compare_at_price NUMERIC(12,2) DEFAULT NULL;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS low_stock_threshold INTEGER NOT NULL DEFAULT 5;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS short_description TEXT DEFAULT '';
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS description TEXT DEFAULT '';
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS specifications_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS images_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS video_url VARCHAR(600) DEFAULT '';
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS variants_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS is_featured BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS is_trending BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS is_bestseller BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS is_new BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS is_flash_sale BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS flash_sale_end TIMESTAMP DEFAULT NULL;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS rating NUMERIC(3,2) DEFAULT 5.0;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS review_count INTEGER DEFAULT 0;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS seo_title VARCHAR(255) DEFAULT '';
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS seo_description TEXT DEFAULT '';
       ALTER TABLE products ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
     `)
 

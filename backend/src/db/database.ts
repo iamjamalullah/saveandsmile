@@ -32,11 +32,21 @@ export function runMigrations(): void {
     );
   `);
 
-  const localMigrationsDir = path.join(__dirname, 'migrations');
-  const migrationsDir = fs.existsSync(localMigrationsDir)
-    ? localMigrationsDir
-    : path.resolve(process.cwd(), 'backend', 'src', 'db', 'migrations');
-  if (!fs.existsSync(migrationsDir)) return;
+  const candidateDirs = [
+    path.join(__dirname, 'migrations'),
+    path.join(__dirname, '..', '..', 'src', 'db', 'migrations'),
+    path.resolve(process.cwd(), 'backend', 'src', 'db', 'migrations'),
+    path.resolve(process.cwd(), 'dist', 'db', 'migrations'),
+  ];
+
+  let migrationsDir: string | null = null;
+  for (const dir of candidateDirs) {
+    if (fs.existsSync(dir)) {
+      migrationsDir = dir;
+      break;
+    }
+  }
+  if (!migrationsDir) return;
 
   const files = fs
     .readdirSync(migrationsDir)

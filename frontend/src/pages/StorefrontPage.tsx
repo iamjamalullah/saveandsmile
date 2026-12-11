@@ -44,7 +44,7 @@ export function StorefrontPage() {
     setLoading(true);
 
     Promise.all([
-      fetchPublicHeroSlides(),
+      fetchPublicHeroSlides().catch(() => [] as HeroSlide[]),
       fetchPublicCategories().catch(() => [] as CategoryRef[]),
       fetchPublicProducts().catch(() => [] as Product[]),
       fetchPublicFooter().catch(() => null),

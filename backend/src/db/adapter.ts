@@ -118,7 +118,11 @@ export async function ensureDbInitialized(seedFn: () => Promise<void>): Promise<
     } else {
       runMigrations();
     }
-    await seedFn();
+    try {
+      await seedFn();
+    } catch (err) {
+      console.error('[seed] Seed failed (non-fatal):', err);
+    }
   })();
   return initializedPromise;
 }

@@ -45,6 +45,10 @@ if (!env.isVercel) {
   );
 }
 
+app.get('/api/health', (_req, res) => {
+  res.json({ success: true, status: 'ok', service: 'atelier-hero-api' });
+});
+
 app.use('/api', async (_req, _res, next) => {
   try {
     await ensureDbInitialized(seedDatabase);
@@ -52,10 +56,6 @@ app.use('/api', async (_req, _res, next) => {
   } catch (err) {
     next(err);
   }
-});
-
-app.get('/api/health', (_req, res) => {
-  res.json({ success: true, status: 'ok', service: 'atelier-hero-api' });
 });
 
 app.use('/api/hero-slides', publicHeroRouter);

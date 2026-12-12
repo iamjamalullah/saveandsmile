@@ -134,7 +134,7 @@ export function CartDrawer({ open, cart, onClose, onRefresh }: CartDrawerProps) 
             <Link
               to="/checkout"
               onClick={onClose}
-              className="block w-full bg-neutral-950 py-3.5 text-center text-xs font-semibold uppercase tracking-[0.2em] text-white transition hover:bg-neutral-800"
+              className="block w-full bg-neutral-950 py-2.5 sm:py-3.5 text-center text-xs font-semibold uppercase tracking-[0.2em] text-white transition hover:bg-neutral-800"
             >
               Proceed to Checkout →
             </Link>

@@ -6,10 +6,11 @@ import { FooterSection } from '../components/FooterSection';
 import {
   createOrder,
   fetchCart,
+  fetchPdpSettings,
   fetchPublicFooter,
   uploadOrderReceipt,
 } from '../services/api';
-import type { CartResponse, FooterSettings, OrderRecord } from '../types/hero';
+import type { CartResponse, FooterSettings, OrderRecord, PdpSettings } from '../types/hero';
 
 const PAKISTAN_CITIES = [
   'Karachi',
@@ -34,6 +35,7 @@ const PAKISTAN_CITIES = [
 export function CheckoutPage() {
   const [cart, setCart] = useState<CartResponse>({ items: [], subtotal: 0, totalItems: 0 });
   const [footer, setFooter] = useState<FooterSettings | null>(null);
+  const [pdpSettings, setPdpSettings] = useState<PdpSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,10 +61,15 @@ export function CheckoutPage() {
 
   useEffect(() => {
     document.title = 'Checkout | Save & Smile';
-    Promise.all([fetchCart(), fetchPublicFooter().catch(() => null)])
-      .then(([cartData, footerData]) => {
+    Promise.all([
+      fetchCart(),
+      fetchPublicFooter().catch(() => null),
+      fetchPdpSettings().catch(() => null),
+    ])
+      .then(([cartData, footerData, pdpData]) => {
         setCart(cartData);
         setFooter(footerData);
+        setPdpSettings(pdpData);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -84,7 +91,25 @@ export function CheckoutPage() {
   };
 
   const subtotal = cart.subtotal;
-  const shippingFee = subtotal >= 5000 || subtotal === 0 ? 0 : 250;
+  const originCity = (pdpSettings?.store_origin_city || 'Karachi').trim().toLowerCase();
+  const isWithinCity = city.trim().toLowerCase() === originCity;
+  const defaultWithin = Number(pdpSettings?.default_within_city_shipping ?? 150);
+  const defaultOut = Number(pdpSettings?.default_out_of_city_shipping ?? 250);
+  const freeThreshold = Number(pdpSettings?.free_shipping_threshold ?? 5000);
+
+  const shippingFee =
+    subtotal === 0 || (freeThreshold > 0 && subtotal >= freeThreshold)
+      ? 0
+      : cart.items.reduce((maxFee, item) => {
+          const itemFee = isWithinCity
+            ? item.shipping_within_city !== null && item.shipping_within_city !== undefined
+              ? Number(item.shipping_within_city)
+              : defaultWithin
+            : item.shipping_out_of_city !== null && item.shipping_out_of_city !== undefined
+            ? Number(item.shipping_out_of_city)
+            : defaultOut;
+          return Math.max(maxFee, itemFee);
+        }, 0);
   const discount =
     paymentMethod === 'Direct Transfer'
       ? paymentPlan === 'full'
@@ -452,7 +477,14 @@ export function CheckoutPage() {
                   <span className="tabular-nums">PKR {subtotal.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between text-neutral-600">
-                  <span>Delivery Fee {subtotal >= 5000 ? '(Free over 5,000)' : ''}</span>
+                  <span>
+                    Delivery Fee{' '}
+                    {freeThreshold > 0 && subtotal >= freeThreshold
+                      ? `(Free over ${freeThreshold.toLocaleString()})`
+                      : isWithinCity
+                      ? `(Within ${pdpSettings?.store_origin_city || 'City'})`
+                      : '(Out of City)'}
+                  </span>
                   <span className="tabular-nums">
                     {shippingFee === 0 ? 'FREE' : `PKR ${shippingFee.toLocaleString()}`}
                   </span>

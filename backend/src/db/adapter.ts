@@ -16,6 +16,9 @@ function getPool(): Pool {
     connectionString: env.databaseUrl,
     ssl: env.databaseUrl.includes('localhost') ? false : { rejectUnauthorized: false },
     max: 5,
+    connectionTimeoutMillis: 8000,
+    idleTimeoutMillis: 10000,
+    statement_timeout: 15000,
   });
   return pgPool;
 }
@@ -113,15 +116,20 @@ export async function dbTransaction<T>(fn: () => Promise<T>): Promise<T> {
 export async function ensureDbInitialized(seedFn: () => Promise<void>): Promise<void> {
   if (initializedPromise) return initializedPromise;
   initializedPromise = (async () => {
-    if (isPostgresMode()) {
-      await getPool().query(POSTGRES_INIT_SQL);
-    } else {
-      runMigrations();
-    }
     try {
-      await seedFn();
+      if (isPostgresMode()) {
+        await getPool().query(POSTGRES_INIT_SQL);
+      } else {
+        runMigrations();
+      }
+      try {
+        await seedFn();
+      } catch (err) {
+        console.error('[seed] Seed failed (non-fatal):', err);
+      }
     } catch (err) {
-      console.error('[seed] Seed failed (non-fatal):', err);
+      initializedPromise = null;
+      throw err;
     }
   })();
   return initializedPromise;

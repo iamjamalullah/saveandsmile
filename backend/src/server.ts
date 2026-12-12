@@ -2,7 +2,7 @@ import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { env } from './config/env.js';
-import { ensureDbInitialized } from './db/adapter.js';
+import { checkDatabaseHealth, ensureDbInitialized } from './db/adapter.js';
 import { seedDatabase } from './db/seed.js';
 import authRoutes from './routes/authRoutes.js';
 import { cartRouter } from './routes/cartRoutes.js';
@@ -45,8 +45,20 @@ if (!env.isVercel) {
   );
 }
 
-app.get('/api/health', (_req, res) => {
-  res.json({ success: true, status: 'ok', service: 'atelier-hero-api' });
+app.get('/api/health', async (_req, res) => {
+  const db = await checkDatabaseHealth();
+  res.status(db.connected ? 200 : 503).json({
+    success: db.connected,
+    status: db.connected ? 'ok' : 'degraded',
+    service: 'atelier-hero-api',
+    server: 'OK',
+    database: db.connected ? 'Connected' : 'Disconnected',
+    dbMode: db.mode,
+    dbHost: db.host,
+    dbPort: db.port,
+    latencyMs: db.latencyMs,
+    ...(db.connected ? {} : { dbErrorCode: db.errorCode, dbError: db.errorMessage }),
+  });
 });
 
 app.use('/api', async (_req, _res, next) => {

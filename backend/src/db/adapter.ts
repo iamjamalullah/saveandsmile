@@ -10,17 +10,113 @@ export function isPostgresMode(): boolean {
   return Boolean(env.databaseUrl);
 }
 
+function parseSafeDbMeta(rawUrl: string): { host: string; port: string; normalizedUrl: string } {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname || 'unknown';
+    const port = u.port || '5432';
+    const isLocal = host === 'localhost' || host === '127.0.0.1';
+    if (!isLocal && u.searchParams.has('sslmode')) {
+      u.searchParams.delete('sslmode');
+    }
+    return { host, port, normalizedUrl: u.toString() };
+  } catch {
+    return { host: 'invalid-url', port: 'unknown', normalizedUrl: rawUrl };
+  }
+}
+
 function getPool(): Pool {
   if (pgPool) return pgPool;
+  const { host, port, normalizedUrl } = parseSafeDbMeta(env.databaseUrl);
+  const isLocal = host === 'localhost' || host === '127.0.0.1';
+  console.log(`[db] Initializing PostgreSQL pool (host=${host}, port=${port}, vercel=${env.isVercel})`);
+
   pgPool = new Pool({
-    connectionString: env.databaseUrl,
-    ssl: env.databaseUrl.includes('localhost') ? false : { rejectUnauthorized: false },
-    max: 5,
-    connectionTimeoutMillis: 8000,
+    connectionString: normalizedUrl,
+    ssl: isLocal ? false : { rejectUnauthorized: false },
+    max: env.isVercel ? 2 : 5,
+    connectionTimeoutMillis: 6000,
+    query_timeout: 10000,
     idleTimeoutMillis: 10000,
-    statement_timeout: 15000,
+    allowExitOnIdle: env.isVercel,
   });
+
+  pgPool.on('error', (err) => {
+    const pgErr = err as { code?: string; message?: string };
+    console.error(`[db] Pool idle client error: code=${pgErr.code || 'UNKNOWN'} msg=${pgErr.message || String(err)}`);
+  });
+
   return pgPool;
+}
+
+export async function checkDatabaseHealth(): Promise<{
+  connected: boolean;
+  mode: 'postgres' | 'sqlite';
+  host: string;
+  port: string;
+  latencyMs: number;
+  errorCode?: string;
+  errorMessage?: string;
+}> {
+  const start = Date.now();
+  if (!isPostgresMode()) {
+    try {
+      const db = getDb();
+      db.prepare('SELECT 1 AS ok').get();
+      return {
+        connected: true,
+        mode: 'sqlite',
+        host: 'local-sqlite',
+        port: 'file',
+        latencyMs: Date.now() - start,
+      };
+    } catch (err) {
+      const e = err as { code?: string; message?: string };
+      return {
+        connected: false,
+        mode: 'sqlite',
+        host: 'local-sqlite',
+        port: 'file',
+        latencyMs: Date.now() - start,
+        errorCode: e.code || 'SQLITE_ERROR',
+        errorMessage: e.message || 'SQLite check failed',
+      };
+    }
+  }
+
+  const { host, port } = parseSafeDbMeta(env.databaseUrl);
+  try {
+    await Promise.race([
+      getPool().query('SELECT 1 AS ok'),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(Object.assign(new Error('Database health check timed out after 5000ms'), { code: 'ETIMEDOUT' })), 5000)
+      ),
+    ]);
+    const latencyMs = Date.now() - start;
+    console.log(`[db] Health SELECT 1 OK in ${latencyMs}ms (host=${host}, port=${port})`);
+    return {
+      connected: true,
+      mode: 'postgres',
+      host,
+      port,
+      latencyMs,
+    };
+  } catch (err) {
+    const e = err as { code?: string; message?: string };
+    const latencyMs = Date.now() - start;
+    console.error(
+      `[db] Health SELECT 1 FAILED in ${latencyMs}ms (host=${host}, port=${port}) code=${e.code || 'UNKNOWN'} msg=${e.message || String(err)}`
+    );
+    return {
+      connected: false,
+      mode: 'postgres',
+      host,
+      port,
+      latencyMs,
+      errorCode: e.code || 'DB_CONNECT_ERROR',
+      errorMessage: e.message || 'Unable to connect to PostgreSQL',
+    };
+  }
 }
 
 function toPgSql(sql: string, forInsertId = false): string {
@@ -116,18 +212,44 @@ export async function dbTransaction<T>(fn: () => Promise<T>): Promise<T> {
 export async function ensureDbInitialized(seedFn: () => Promise<void>): Promise<void> {
   if (initializedPromise) return initializedPromise;
   initializedPromise = (async () => {
+    const start = Date.now();
     try {
       if (isPostgresMode()) {
-        await getPool().query(POSTGRES_INIT_SQL);
+        const pool = getPool();
+        const tblRes = await pool.query(
+          "SELECT to_regclass('public.products') AS products_tbl, to_regclass('public.orders') AS orders_tbl"
+        );
+        const hasCoreTables = Boolean(tblRes.rows[0]?.products_tbl && tblRes.rows[0]?.orders_tbl);
+
+        if (!hasCoreTables) {
+          console.log('[db] Core Postgres tables missing — running POSTGRES_INIT_SQL');
+          await pool.query(POSTGRES_INIT_SQL);
+        } else {
+          const colRes = await pool.query(
+            `SELECT table_name, column_name FROM information_schema.columns
+             WHERE table_schema = 'public'
+               AND ((table_name = 'products' AND column_name IN ('shipping_within_city', 'shipping_out_of_city'))
+                 OR (table_name = 'pdp_settings' AND column_name IN ('store_origin_city', 'default_within_city_shipping', 'default_out_of_city_shipping', 'free_shipping_threshold'))
+                 OR (table_name = 'orders' AND column_name = 'acquisition_source'))`
+          );
+          if (colRes.rows.length < 7) {
+            console.log('[db] Missing columns detected — running schema sync');
+            await pool.query(POSTGRES_INIT_SQL);
+          }
+        }
+        console.log(`[db] Postgres schema ready in ${Date.now() - start}ms`);
       } else {
         runMigrations();
       }
       try {
         await seedFn();
       } catch (err) {
-        console.error('[seed] Seed failed (non-fatal):', err);
+        const e = err as { code?: string; message?: string };
+        console.error(`[seed] Seed failed (non-fatal): code=${e.code || 'UNKNOWN'} msg=${e.message || String(err)}`);
       }
     } catch (err) {
+      const e = err as { code?: string; message?: string };
+      console.error(`[db] Initialization failed after ${Date.now() - start}ms: code=${e.code || 'UNKNOWN'} msg=${e.message || String(err)}`);
       initializedPromise = null;
       throw err;
     }
